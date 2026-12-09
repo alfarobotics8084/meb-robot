@@ -1,3 +1,5 @@
 ﻿/*
 !/robot_web/
 !/.gitignore
+!/sensor_karti/
+!/.gitattributes

@@ -140,11 +140,11 @@ td:last-child{font-family:ui-monospace,Consolas,monospace}
     <h2>Robot</h2>
     <table><tbody id="robotTbl"></tbody></table>
   </div>
-  <div class="card" id="servoCard">
-    <h2>Servo Testi (PCA9685)</h2>
+  <div class="card" id="mechCard">
+    <h2>Mekanizma Motorları (PCA9685)</h2>
     <div id="svRows"></div>
-    <div class="row"><button id="svOff">Hepsini bırak</button><span id="svSt" class="hint" style="margin:0"></span></div>
-    <div class="hint">Kaydırıcı servoyu hemen oynatır (otonomda kapalı). "Bırak" servonun darbesini keser, servo serbest kalır. Servonun açı ve darbe aralığı kodda (SERVO_MIN_US, SERVO_MAX_US, SERVO_RANGE_DEG) servo modeline göre ayarlanır.</div>
+    <div class="row"><button id="svOff">Hepsini durdur</button><span id="svSt" class="hint" style="margin:0"></span></div>
+    <div class="hint">Kolla sürüşte (teleop): Motor 1 (kanal 1) A basılıyken ileri, B basılıyken geri; Motor 2 (kanal 15) X basılıyken ileri, Y basılıyken geri çalışır. Bırakınca durur. Kaydırıcı bırakılınca motor durur (otonomda kapalı). Yön ters ise kodda MECH_DIR, boştayken dönüyorsa MECH_STOP_US ayarlanır.</div>
   </div>
   <div class="card wide">
     <h2>Telemetri</h2>
@@ -165,6 +165,18 @@ td:last-child{font-family:ui-monospace,Consolas,monospace}
     <select id="padSel" style="width:100%"><option value="-1">Kol yok</option></select>
     <div class="hint" id="padInfo">-</div>
     <div class="lists"><div id="axList"></div><div id="btList"></div></div>
+  </div>
+  <div class="card">
+    <h2>Tuş Görevleri (kolla sürüş)</h2>
+    <table>
+      <tr><td>Sol çubuk</td><td>İleri / geri, yana kayma</td></tr>
+      <tr><td>Sağ çubuk (yatay)</td><td>Dönme</td></tr>
+      <tr><td>LB / LT (basılı)</td><td>Motor 1 (kanal 1) ileri / geri</td></tr>
+      <tr><td>RB / RT (basılı)</td><td>Motor 2 (kanal 15) ileri / geri</td></tr>
+      <tr><td>Back</td><td>Saha-yönlü sürüş aç / kapat</td></tr>
+      <tr><td>Start</td><td>Açıyı sıfırla (robotun baktığı yön 0° olur)</td></tr>
+    </table>
+    <div class="hint">Motor tuşu bırakılınca motor durur.</div>
   </div>
 </div></section>
 
@@ -328,8 +340,7 @@ function render(){const d=S;
  if(bOn)battUI(d,bv,bOk);
  const r=[['X',d.x.toFixed(1)+' cm'],['Y',d.y.toFixed(1)+' cm'],['Açı',d.h.toFixed(1)+'°'],['BNO055',d.bno?'Tamam':'Yok'],
   ['Akü',bOn?(bOk?bv.toFixed(2)+' V':'Bağlı değil'):'Kapalı'],['Saha-yönlü sürüş',d.fo?'AÇIK':'KAPALI'],['Güvenlik kilidi',d.lk?'KİLİTLİ':'Açık'],
-  ['Şişe sensörü',d.sw===undefined||d.sw<0?'-':(d.sw?'ŞİŞE VAR':'Boş')],
-  ['Servo kartı (PCA9685)',d.pc===undefined?'-':(d.pc?'Bulundu':'YOK')]].concat(['FL','FR','RL','RR'].map((n,i)=>[n,`${d.d?d.d[i].toFixed(1)+' cm · ':''}${Math.round(d.rpm[i])} rpm · %${Math.round(d.p[i])}`]));
+  ['Motor kartı (PCA9685)',d.pc===undefined?'-':(d.pc?'Bulundu':'YOK')]].concat((d.mm||[]).map((v,i)=>['Motor '+(i+1),'%'+Math.round(v)])).concat(['FL','FR','RL','RR'].map((n,i)=>[n,`${d.d?d.d[i].toFixed(1)+' cm · ':''}${Math.round(d.rpm[i])} rpm · %${Math.round(d.p[i])}`]));
  $('robotTbl').innerHTML=r.map(x=>`<tr><td>${x[0]}</td><td>${x[1]}</td></tr>`).join('');
  $('nRssi').textContent=d.rssi?d.rssi+' dBm':'-';$('nDm').textContent=d.dm?'EVET':'Yok';
  $('nJa').textContent=d.ja+' ms';$('nCl').textContent=d.cl;$('nLd').textContent=d.ld<0?'-':'neden '+d.ld;
@@ -412,15 +423,16 @@ async function loadInfo(){try{const r=await fetch('/info',{cache:'no-store'});co
  $('sFl').textContent=`${Math.round(i.sketch/1024)} / ${Math.round(i.flash/1024)} KB`;$('sFree').textContent=Math.round(i.free/1024)+' KB'}catch(e){}}
 setInterval(()=>{if($('p-logs').classList.contains('on'))loadInfo()},2000);
 
-// Servo testi: kanal 0..5 = Injector sinyal girişi 1..6
-const SVN=6;
-$('svRows').innerHTML=[...Array(SVN)].map((_,i)=>`<div class="row"><label for="sv${i}">Servo ${i+1} <span style="color:var(--dim);font-size:12px">(kanal ${i})</span></label><input type="range" id="sv${i}" min="0" max="180" value="90" style="flex:1;margin:0 8px"><b id="svv${i}" style="min-width:44px;text-align:right">-</b></div>`).join('');
-let svSent=[0,0,0,0,0,0];
-for(let i=0;i<SVN;i++){const el=$('sv'+i);
- const send=()=>{$('svv'+i).textContent=el.value+'°';cmd('servo',i,+el.value);svSent[i]=Date.now()};
- el.oninput=()=>{$('svv'+i).textContent=el.value+'°';if(Date.now()-svSent[i]>80)send()};
- el.onchange=send}
-$('svOff').onclick=()=>{for(let i=0;i<SVN;i++){cmd('servo',i,-1);$('svv'+i).textContent='-'}};
+// Mekanizma motorları: kaydırıcı -100..100 %, bırakınca 0 (dur). Motor 1 = PCA kanal 1, Motor 2 = PCA kanal 15
+const MECH=[{n:'Motor 1',ch:1},{n:'Motor 2',ch:15}];
+$('svRows').innerHTML=MECH.map((m,i)=>`<div class="row"><label for="sv${i}">${m.n} <span style="color:var(--dim);font-size:12px">(kanal ${m.ch})</span></label><input type="range" id="sv${i}" min="-100" max="100" value="0" style="flex:1;margin:0 8px"><b id="svv${i}" style="min-width:44px;text-align:right">0%</b></div>`).join('');
+let svSent=MECH.map(()=>0);
+MECH.forEach((m,i)=>{const el=$('sv'+i);
+ const send=()=>{$('svv'+i).textContent=el.value+'%';cmd('mech',i,+el.value);svSent[i]=Date.now()};
+ el.oninput=()=>{$('svv'+i).textContent=el.value+'%';if(Date.now()-svSent[i]>80)send()};
+ el.onchange=send;
+ el.onpointerup=el.ontouchend=()=>{el.value=0;send()}});   // bırakınca dur
+$('svOff').onclick=()=>MECH.forEach((m,i)=>{$('sv'+i).value=0;cmd('mech',i,0);$('svv'+i).textContent='0%'});
 setInterval(()=>{if(S&&S.pc!==undefined)$('svSt').textContent=S.pc?'PCA9685 bağlı':'PCA9685 bulunamadı - SDA/SCL, besleme kontrol edin'},500);
 
 // PID ayarları

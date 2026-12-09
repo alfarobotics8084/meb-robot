@@ -39,7 +39,7 @@ ${kv('İsim','ppName','text','maxlength="32"')}
 <div class="card"><h2>Nokta <span id="ppIdx"></span></h2>
 ${kv('X (cm)','wX','number','step="1"')}${kv('Y (cm)','wY','number','step="1"')}${kv('Açı (&deg;)','wH','number','step="5"')}
 ${kv('Hız sınırı (cm/s, 0 = en yüksek)','wS','number','min="0" step="5"')}
-${sw('Burada dur','wSt')}${sw('Şişe bekle (sensör)','wC')}${kv('Bekle / en fazla (ms)','wW','number','min="0" step="100"')}${kv('Olay no (0 = yok)','wE','number','min="0" max="255" step="1"')}
+${sw('Burada dur','wSt')}${kv('Bekle (ms)','wW','number','min="0" step="100"')}${kv('Olay no (0 = yok)','wE','number','min="0" max="255" step="1"')}
 <div class="ppbtns"><button id="wPrev">&#9664; Önceki</button><button id="wNext">Sonraki &#9654;</button><button id="wDel">Noktayı sil</button></div></div>
 <div class="card"><h2>Robot ve Sınırlar</h2>
 ${kv('Karo ölçüsü (cm)','cTile','number','min="20" step="1"')}${kv('Robot genişliği (cm)','cRw','number','min="5"')}${kv('Robot uzunluğu (cm)','cRl','number','min="5"')}
@@ -58,14 +58,14 @@ const wrap=a=>{a=((a+180)%360+360)%360;return a-180};
 const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
 const escH=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const F=()=>6*P.tile,MG=()=>P.tile;
-const mkW=(x,y,h,d,l)=>({x,y,h,d,li:l,lo:l,st:false,w:0,e:0,s:0,c:0});   // c: şişe sensörünü bekle
+const mkW=(x,y,h,d,l)=>({x,y,h,d,li:l,lo:l,st:false,w:0,e:0,s:0});
 const robotS=()=>typeof S!=='undefined'?S:null;
 function fresh(){P=JSON.parse(JSON.stringify(DEF));const T=P.tile;P.wp=[mkW(1.5*T,0.5*T,90,90,40),mkW(1.5*T,2.5*T,90,90,40)];sel=0;playT=0}
 function fix(o){const p=Object.assign(JSON.parse(JSON.stringify(DEF)),o||{});
- p.wp=(Array.isArray(p.wp)?p.wp:[]).filter(w=>w&&isFinite(w.x)&&isFinite(w.y)).map(w=>Object.assign(mkW(0,0,0,0,30),w));
+ p.wp=(Array.isArray(p.wp)?p.wp:[]).filter(w=>w&&isFinite(w.x)&&isFinite(w.y)).map(w=>{const o=Object.assign(mkW(0,0,0,0,30),w);delete o.c;return o});
  if(!p.wp.length)p.wp=[mkW(90,30,90,90,40)];
- // Olay (şişe bırakma vb.) ya da şişe bekleme olan nokta ARA nokta olamaz: robot oraya tam varıp durmalı
- p.wp.forEach((w,i)=>{if(i<p.wp.length-1&&(w.e>0||w.c)&&!w.st){w.st=true;if(!(w.w>=300))w.w=600}});
+ // Olay (şişe bırakma vb.) olan nokta ARA nokta olamaz: robot oraya tam varıp durmalı
+ p.wp.forEach((w,i)=>{if(i<p.wp.length-1&&w.e>0&&!w.st){w.st=true;if(!(w.w>=300))w.w=600}});
  return p}
 function draft(){clearTimeout(saveTm);saveTm=setTimeout(()=>{try{localStorage.setItem('pp_draft',JSON.stringify({P,slot}))}catch(e){}},300)}
 try{const d=JSON.parse(localStorage.getItem('pp_draft')||'null');if(d&&d.P){P=fix(d.P);slot=d.slot||1;if(P.v100===140)P.v100=300}}catch(e){}
@@ -126,7 +126,7 @@ function exportTxt(){
   const tr=i?Math.max(0,Math.round((p.t0-dep)*1000)):0;
   if(p.stop)dep=p.t1;
   lines.push([Math.round((dx*c+dy*s)*10),Math.round((-dx*s+dy*c)*10),Math.round(wrap(p.h-W0.h)*10),
-   Math.round(cl(p.v/P.v100*100,0,100)*10),wait,w?cl(w.e|0,0,255):0,tr,wait&&w.c?1:0].join(','))});
+   Math.round(cl(p.v/P.v100*100,0,100)*10),wait,w?cl(w.e|0,0,255):0,tr].join(','))});
  lines.push('J'+JSON.stringify(P));
  return lines.join('\n')+'\n'}
 function toField(x,y,h){const w=P.wp[0],c=Math.cos(w.h*R),s=Math.sin(w.h*R);return{x:w.x+x*c-y*s,y:w.y+x*s+y*c,h:wrap(w.h+h)}}
@@ -205,7 +205,7 @@ function draw(){
  W.forEach((w,i)=>{const p=tp(w.x,w.y),r=(i===sel?8:6)*dpr,col=i===0?'#22c55e':i===last?'#ef4444':'#fff';
   if(w.st&&i<last){g.fillStyle=col;g.fillRect(p[0]-r,p[1]-r,2*r,2*r);g.strokeStyle='#000';g.lineWidth=2*dpr;g.strokeRect(p[0]-r,p[1]-r,2*r,2*r)}else circ(p,r,col,'#000');
   if(i===sel)circ(p,r+4*dpr,null,'#3b82f6');
-  const t=(i===0?'BAŞLANGIÇ ':'')+String(i+1)+(w.e?` O${w.e}`:'')+(w.c&&w.st&&i<last?' ŞİŞE':'')+(w.st&&w.w&&i<last?` ${w.w}ms`:'');
+  const t=(i===0?'BAŞLANGIÇ ':'')+String(i+1)+(w.e?` O${w.e}`:'')+(w.st&&w.w&&i<last?` ${w.w}ms`:'');
   g.lineWidth=3*dpr;g.strokeStyle='rgba(0,0,0,.7)';g.strokeText(t,p[0],p[1]-r-4*dpr);g.fillStyle='#fff';g.fillText(t,p[0],p[1]-r-4*dpr)});
  if(playing||playT>0){const p=poseAt(playT);if(p)box(p.x,p.y,p.h,'#38bdf8','rgba(56,189,248,.3)')}
  const s=robotS();if($('cLive').checked&&s&&s.x!==undefined&&s.st>=1){const p=toField(s.x,s.y,s.h);box(p.x,p.y,p.h,'#f97316','rgba(249,115,22,.3)')}
@@ -223,7 +223,6 @@ function sync(){sel=cl(sel,0,P.wp.length-1);const w=P.wp[sel],last=P.wp.length-1
  $('ppIdx').textContent=`${sel+1} / ${P.wp.length}`;
  for(const[id,k]of WF){const el=$(id);if(document.activeElement!==el)el.value=Math.round((w[k]||0)*10)/10}
  $('wSt').checked=sel===last||!!w.st;$('wSt').disabled=sel===last;$('wW').disabled=!w.st||sel===last;
- $('wC').checked=!!w.c&&sel!==last;$('wC').disabled=sel===last;
  for(const[id,k]of CF){const el=$(id);if(document.activeElement!==el)el.value=P[k]}
  if(document.activeElement!==$('ppName'))$('ppName').value=P.name||''}
 const snapOn=e=>$('cSnap').checked&&!(e&&e.shiftKey);
@@ -272,8 +271,7 @@ for(const[id,k]of WF)$(id).addEventListener('input',e=>{const v=parseFloat(e.tar
  const forced=k==='e'&&w.e>0&&sel<P.wp.length-1&&!w.st;   // olay verilen nokta otomatik "burada dur" olur
  if(forced){w.st=true;if(!(w.w>=300))w.w=600}
  changed(!forced)});
-$('wSt').onchange=e=>{const w=P.wp[sel];w.st=e.target.checked;if(!w.st)w.c=0;changed()};
-$('wC').onchange=e=>{const w=P.wp[sel];w.c=e.target.checked?1:0;if(w.c){w.st=true;if(!(w.w>=1000))w.w=8000}changed()};
+$('wSt').onchange=e=>{const w=P.wp[sel];w.st=e.target.checked;changed()};
 for(const[id,k,mn]of CF)$(id).addEventListener('input',e=>{const v=parseFloat(e.target.value);if(isFinite(v)&&v>=mn){P[k]=v;changed(true)}});
 $('ppName').oninput=e=>{P.name=e.target.value;draft()};
 $('wPrev').onclick=()=>{sel=Math.max(0,sel-1);sync()};
@@ -295,7 +293,6 @@ $('ppFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{P=fix(
 // B = başlangıç alanı (ATM), P = park alanı. Kırmızı B: (1,5) (4,5) karoları, P: (0,4) (5,4). GDT penceresi alt duvar ortasında.
 // Otonom puanı: B'den tamamen çık +4, P'ye park +4, GDT'ye her şişe +4.
 // Olay 1 = şişeyi GDT penceresine bırak, Olay 2 = şişe almaya hazırlan (raf ya da insan oyuncu)  ->  robot_web.ino pathEvent()
-// "Şişe bekle" noktası: robot şişe sensörü (GPIO 5 limit switch) basılana kadar bekler, en fazla "Bekle" ms.
 // pw(x, y, açı, eğri yönü, giriş tutamacı, çıkış tutamacı, ek ayarlar)
 const pw=(x,y,h,d,li,lo,o)=>Object.assign(mkW(x,y,h,d,0),{li,lo},o||{});
 const STOP=(w,e)=>({st:true,w,e:e||0});
@@ -312,10 +309,10 @@ const RED=[];
  RED.push({name:`Kırmızı ${side}: 2 şişe → GDT → P  (+16, mekanizma)`,maxV:80,acc:130,
   wp:[pw(B[0],B[1],-90,toG,0,30),pw(GDT[0],GDT[1],-90,toG,30,3,STOP(600,1)),
    pw(K[0],K[1],90,90,25,3,STOP(800,2)),pw(GDT[0],GDT[1],-90,-90,25,3,STOP(600,1)),pw(Pk[0],Pk[1],-90,toP,30,0)]});
- // İnsan oyuncu sol P'ye şişe bırakır: ön yüklü şişeyi at, P'de sensörle şişeyi bekle, onu da at, P'ye park et
- if(s===0)RED.push({name:`Kırmızı sol: şişe → GDT → P'de şişe al → GDT → P  (+16, sensör)`,maxV:80,acc:130,
+ // İnsan oyuncu sol P'ye şişe bırakır: ön yüklü şişeyi at, P'de 8 sn bekle (şişe alınır), onu da at, P'ye park et
+ if(s===0)RED.push({name:`Kırmızı sol: şişe → GDT → P'de şişe al → GDT → P  (+16, 8 sn bekler)`,maxV:80,acc:130,
   wp:[pw(B[0],B[1],-90,toG,0,30),pw(GDT[0],GDT[1],-90,toG,30,3,STOP(600,1)),
-   pw(Pk[0],Pk[1],-90,toP,30,3,Object.assign(STOP(8000,2),{c:1})),
+   pw(Pk[0],Pk[1],-90,toP,30,3,STOP(8000,2)),
    pw(GDT[0],GDT[1],-90,-30,30,3,STOP(600,1)),pw(Pk[0],Pk[1],-90,toP,30,0)]});
 });
 const F0=6*61,toBlue=p=>Object.assign(JSON.parse(JSON.stringify(p)),{name:p.name.replace('Kırmızı','Mavi'),

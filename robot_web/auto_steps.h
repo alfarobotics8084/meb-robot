@@ -2,7 +2,7 @@
 // (Bu yapılar ayrı dosyada çünkü Arduino .ino ön işlemcisi struct döndüren fonksiyonlarda hata verir.)
 #pragma once
 
-enum AutoStepType { AS_FWD, AS_STRAFE, AS_TURN_TO, AS_TURN_BY, AS_GOTO, AS_WAIT, AS_CALL, AS_WAIT_SW };
+enum AutoStepType { AS_FWD, AS_STRAFE, AS_TURN_TO, AS_TURN_BY, AS_GOTO, AS_WAIT, AS_CALL };
 
 struct AutoStep {
   AutoStepType type;
@@ -48,12 +48,7 @@ inline AutoStep Wait(uint32_t ms) {
   return {AS_WAIT, (float)ms, 0, 0, 0, 0, nullptr, nullptr};
 }
 
-// Şişe sensörü (limit switch) basılana kadar bekle; en fazla maxMs sonra yine devam eder
-inline AutoStep WaitBottle(uint32_t maxMs = 8000) {
-  return {AS_WAIT_SW, (float)maxMs, 0, 0, 0, 0, nullptr, nullptr};
-}
-
-// Kendi fonksiyonunu bir kez çalıştır (mekanizma, servo vb.) ve hemen sonraki adıma geç
+// Kendi fonksiyonunu bir kez çalıştır (mekanizma motoru vb.) ve hemen sonraki adıma geç
 inline AutoStep Run(void (*fn)(), const char *name = "action") {
   return {AS_CALL, 0, 0, 0, 0, 0, fn, name};
 }

@@ -16,8 +16,9 @@
  *
  * TELEOP KOL TUŞLARI (teleopLoop içinde, değiştirebilirsiniz)
  *   Sol çubuk: ileri/geri + yana kayma   Sağ çubuk X: dönme
- *   RB basılı: turbo (%100)   LB basılı: yavaş (%25)   normal: %NORMAL_SPEED
- *   Y: saha-yönlü sürüş aç/kapa     X: heading + konum sıfırla
+ *   Hız sabit: %NORMAL_SPEED (yavaş/turbo tuşu yok)
+ *   Motor 1: LB ileri / LT geri     Motor 2: RB ileri / RT geri   (basılıyken)
+ *   Back: saha-yönlü sürüş aç/kapa  Start: heading + konum sıfırla
  *
  * KENDİ KODUNUZ: aşağıdaki "MAÇ FONKSİYONLARI" bölümü
  *   robotInit()  autonomousInit()  autonomousLoop()  teleopInit()  teleopLoop()  robotEnd()
@@ -32,7 +33,7 @@
  *   kaydedin (4 slot, LittleFS), Dashboard > "Auto Routine" ile seçin. Kod yüklemek gerekmez.
  *   Tools > Partition Scheme: "Default" olmalı (SPIFFS bölümü gerekir). Olaylar: pathEvent().
  *
- * Motor sırası:  0 = ON-SOL (FL)   1 = ON-SAG (FR)   2 = ARKA-SOL (RL)   3 = ARKA-SAG (RR)
+ * Motor sırası:  0 = ON-SOL (FL)   1 = ON-SAG (FR )   2 = ARKA-SOL (RL)   3 = ARKA-SAG (RR)
  *
  * PIN TABLOSU
  *   Motor   PWM   ENC_A  ENC_B
@@ -42,8 +43,9 @@
  *   RR       4    18     19
  *   NOT: GPIO12 ve GPIO2'ye sürücü BAĞLAMAYIN (yükleme hatası). 15 açılışta sinyal verir.
  *   BNO055  VIN 3.3V, GND, SDA 21, SCL 22  (adres 0x28/0x29 otomatik bulunur)
- *   ESTOP_PIN (GPIO14) - GND arası buton: basınca motorlar durur + KİLİT
+ *   ESTOP_PIN (GPIO14) - GND arası buton: basınca motorlar durur + KİLİT 
  *   BATT_PIN (GPIO34) - akü voltaj bölücü orta noktası (100k / 22k), bkz. "AKÜ VOLTAJI"
+ *   ŞİŞE SENSÖRÜ (GPIO5) - Lanbao PR18TS-BC40DPR siyah kablo, 10k / 3.3k bölücüyle, bkz. "ŞİŞE SENSÖRÜ"
  *
  * Seri Monitör (115200 baud, "Newline") test komutları (maç çalışmıyorken):
  *   p <fl> <fr> <rl> <rr> | d <ileri> <sol> <don> | a | s | z | r | e
@@ -102,9 +104,7 @@ const uint32_t DS_SILENT_STOP_MS = 10000; // Driver Station bu kadar sessizse ro
 const uint32_t DEADLINE_MS      = 2000;   // loop turu bunu geçerse "Deadline Miss"
 
 // ================= TELEOP AYARLARI =================
-const float NORMAL_SPEED = 50;
-const float TURBO_SPEED  = 100;
-const float SLOW_SPEED   = 25;
+const float NORMAL_SPEED = 50;           // teleop sürüş gücü (%) - yavaş/turbo tuşu yok
 const float TURN_SCALE   = 0.7f;
 const float STICK_DEADZONE = 0.10f;
 
@@ -189,56 +189,27 @@ const float    STALL_MAX_RPM   = 5;
 const uint32_t STALL_MS        = 1000;
 const int      ESTOP_PIN       = 14;    // -1 = kapalı
 
-// ================= ŞİŞE SENSÖRÜ (limit switch) =================
-// Switch: bir ucu GPIO 5, diğer ucu GND (normalde açık kontak). Şişe robottayken basılı olmalı.
-// Ters çalışıyorsa (şişe yokken "VAR" diyorsa) BOTTLE_SW_ACTIVE_LOW = false yapın.
-const int  BOTTLE_SW_PIN        = 5;    // -1 = sensör yok
-const bool BOTTLE_SW_ACTIVE_LOW = true;
-const int  BOTTLE_SW_DEBOUNCE   = 3;    // art arda bu kadar okuma (x 20 ms) aynıysa kabul
-bool bottleIn = false;                  // şişe robotta mı (titreşimden arındırılmış)
-bool bottleSawEmpty = false;            // şişe beklerken sensör en az bir kez boş göründü mü
-
-// Şişe beklemeye başlarken çağrılır. Sensör zaten basılıysa (eski şişe hâlâ robotta) önce boşalması beklenir.
-void bottleWaitBegin() {
-  bottleSawEmpty = !bottleIn;
-  if (bottleIn) tlog("Sensör zaten basılı - önce boşalması, sonra yeni şişe bekleniyor");
-}
-
-// Yeni şişe geldi mi: sensör boştan basılıya geçtiyse true
-bool bottleArrived() {
-  if (!bottleIn) bottleSawEmpty = true;
-  return bottleSawEmpty && bottleIn;
-}
-
-void bottleUpdate() {
-  static int same = 0;
-  static bool last = false;
-  if (BOTTLE_SW_PIN < 0) return;
-  bool raw = digitalRead(BOTTLE_SW_PIN) == (BOTTLE_SW_ACTIVE_LOW ? LOW : HIGH);
-  if (raw == last) { if (same < BOTTLE_SW_DEBOUNCE) same++; }
-  else { last = raw; same = 1; }
-  if (same >= BOTTLE_SW_DEBOUNCE) bottleIn = raw;
-}
-
-// ================= SERVO (PCA9685 -> goBILDA 6V Injector) =================
-// Bağlantı: ESP32 SDA 21 / SCL 22 (BNO055 ile ortak I2C), PCA9685 adresi 0x40.
-//   PCA9685 kanal 0..5  ->  Injector "Signal Input 1..6" (yalnızca S ve - pinleri)
-//   PCA9685'in V+ klemensine BİR ŞEY BAĞLAMAYIN: servo gücü Injector'dan gelir.
-//   ESP32, PCA9685 ve Injector toprakları ORTAK olmalı. Injector girişi (8-15 V) Ana Şalter'den sonra.
+// ================= MEKANİZMA MOTORLARI (PCA9685 -> servo sinyalli DC motor sürücü) =================
+// Bağlantı: ESP32 SDA 21 / SCL 22 (BNO055 ile ortak I2C), PCA9685 adresi 0x40, 50 Hz.
+//   Her motor sürücünün 3 pinli sinyal kablosu bir PCA9685 kanalına takılır (MECH_CH).
+//   ESP32, PCA9685 ve sürücü toprakları ORTAK olmalı.
+// Sürücü servo darbesi ile çalışır: MECH_STOP_US = dur, +/-500 µs = tam hız (iki yön).
 // Kullanım (loop içinden; örn. pathEvent veya teleopLoop):
-//   servoAc(0, 90);          // 1. servoyu 90 dereceye götür
-//   servoBirak(0);           // 1. servonun darbesini kes (servo serbest kalır)
-//   servoHepsiniBirak();     // hepsini bırak
-// Panel > "Servo Testi" kartı ve Seri Monitör "v <kanal> <derece>" ile elle denenir.
+//   mechMotor(0, 60);    // Motor 1 %60 ileri
+//   mechMotor(1, -100);  // Motor 2 tam hız geri
+//   mechMotor(0, 0);     // Motor 1 dur
+//   mechAllStop();       // hepsi dur
+// Panel > "Mekanizma Motorları" kartı ve Seri Monitör "m <motor 1-2> <-100..100>" ile elle denenir.
 const uint8_t PCA_ADDR = 0x40;
-const int SERVO_N = 6;   // kullanılan kanal sayısı (en fazla 16; kılavuz: robotta en fazla 12 servo)
-// Servo modeline göre ayarlayın: darbe genişliği (µs) ve bu aralığın karşılık geldiği açı (derece).
-// goBILDA servolarda genelde 500-2500 µs; açı aralığı modele göre 180 ya da 300 olabilir (ürün sayfasına bakın).
-const float SERVO_MIN_US[SERVO_N]    = {500, 500, 500, 500, 500, 500};
-const float SERVO_MAX_US[SERVO_N]    = {2500, 2500, 2500, 2500, 2500, 2500};
-const float SERVO_RANGE_DEG[SERVO_N] = {180, 180, 180, 180, 180, 180};
-// Açılışta ve "Hazırla"da servonun gideceği başlangıç açısı (-1 = darbe gönderme). Başlangıç konfigürasyonu için.
-const float SERVO_START_DEG[SERVO_N] = {-1, -1, -1, -1, -1, -1};
+const int MECH_N = 2;
+const char *MECH_NAME[MECH_N] = {"Motor 1", "Motor 2"};
+const int   MECH_CH[MECH_N]  = {1, 15};       // PCA9685 kanalı (Motor 1 = kanal 1, Motor 2 = kanal 15)
+const float MECH_DIR[MECH_N] = {1, 1};        // yön ters ise -1 yapın
+// Nötr darbe: motor boştayken dönüyorsa 1480-1520 arasında ayarlayın.
+// Seri Monitör'den "n <motor 1-2> <µs>" ile canlı denenir; bulduğunuz değeri buraya yazın.
+float MECH_STOP_US[MECH_N] = {1520, 1520};
+const float MECH_SPEED_PCT = 100;             // kol tuşuyla çalışırken güç (%)
+float mechPct[MECH_N] = {0, 0};               // son komut (%)
 bool pcaOk = false;
 
 bool pcaWrite(uint8_t reg, const uint8_t *d, uint8_t n) {
@@ -263,21 +234,19 @@ void pcaPulse(int ch, float us) {
   pcaWrite(0x06 + 4 * ch, b, 4);
 }
 
-void servoAc(int ch, float deg) {
-  if (ch < 0 || ch >= SERVO_N) return;
-  deg = constrain(deg, 0.0f, SERVO_RANGE_DEG[ch]);
-  pcaPulse(ch, SERVO_MIN_US[ch] + (SERVO_MAX_US[ch] - SERVO_MIN_US[ch]) * deg / SERVO_RANGE_DEG[ch]);
+// i: 0 = Motor 1, 1 = Motor 2.  pct: -100..100 (%), 0 = dur
+void mechMotor(int i, float pct) {
+  if (i < 0 || i >= MECH_N) return;
+  pct = constrain(pct, -100.0f, 100.0f);
+  mechPct[i] = pct;
+  pcaPulse(MECH_CH[i], MECH_STOP_US[i] + pct * MECH_DIR[i] * 5.0f);
 }
-void servoBirak(int ch) { if (ch >= 0 && ch < SERVO_N) pcaPulse(ch, 0); }
-void servoHepsiniBirak() { for (int i = 0; i < SERVO_N; i++) servoBirak(i); }
-// Panel / seri test komutu: derece >= 0 -> aç, < 0 -> bırak
-void servoCmd(int ch, int deg) { if (deg < 0) servoBirak(ch); else servoAc(ch, deg); }
-void servoBaslangic() { for (int i = 0; i < SERVO_N; i++) if (SERVO_START_DEG[i] >= 0) servoAc(i, SERVO_START_DEG[i]); }
+void mechAllStop() { for (int i = 0; i < MECH_N; i++) mechMotor(i, 0); }
 
-void servoBegin() {
+void pcaBegin() {
   Wire.beginTransmission(PCA_ADDR);
   pcaOk = Wire.endTransmission() == 0;
-  if (!pcaOk) { tlog("PCA9685 bulunamadı (0x%02X) - servolar çalışmaz", PCA_ADDR); return; }
+  if (!pcaOk) { tlog("PCA9685 bulunamadı (0x%02X) - mekanizma motorları çalışmaz", PCA_ADDR); return; }
   pcaWrite1(0x00, 0x10);   // MODE1: uyku (frekans ancak uykuda değişir)
   pcaWrite1(0xFE, 121);    // PRE_SCALE = 25 MHz / (4096 x 50 Hz) - 1
   pcaWrite1(0x01, 0x04);   // MODE2: totem pole çıkış
@@ -285,8 +254,8 @@ void servoBegin() {
   delay(5);
   pcaWrite1(0x00, 0xA0);   // yeniden başlat
   for (int i = 0; i < 16; i++) pcaPulse(i, 0);
-  servoBaslangic();
-  tlog("PCA9685 hazır (0x%02X), %d servo kanalı", PCA_ADDR, SERVO_N);
+  mechAllStop();           // sürücüler nötr sinyal görsün
+  tlog("PCA9685 hazır (0x%02X), %d mekanizma motoru", PCA_ADDR, MECH_N);
 }
 
 const uint32_t WDT_TIMEOUT_S   = 3;
@@ -317,7 +286,7 @@ void batteryUpdate() {
   if (battVolts > BATT_LOW_V + 0.5f) warned = false;
 }
 
-// ================= SERVO PWM (goBILDA sürücü) =================
+// ================= SÜRÜŞ MOTORU PWM (goBILDA sürücü, 50 Hz darbe) =================
 const int PWM_FREQ  = 50;
 const int PWM_BITS  = 16;
 const int PULSE_MID = 1500;
@@ -791,7 +760,7 @@ void robotInit() {
   stopAll();
   resetAllEncoders();
   resetHeading();
-  servoBaslangic();
+  mechAllStop();
 }
 
 // ================= OTONOM ROTA (BURAYI DÜZENLEYİN) =================
@@ -799,10 +768,9 @@ void robotInit() {
 // Adımlar (son iki parametre isteğe bağlı: hız %, zaman aşımı ms):
 //   Forward(cm)  Backward(cm)  StrafeLeft(cm)  StrafeRight(cm)
 //   TurnTo(derece)  TurnBy(derece)  GoTo(x, y, derece)  Wait(ms)  Run(fonksiyon, "isim")
-//   WaitBottle(en fazla ms)  -> şişe sensörü (limit switch) basılana kadar bekle
 // Bir adım zaman aşımına uğrarsa Telemetry'ye yazılır ve sonraki adıma geçilir.
 
-void autoExampleAction() {          // mekanizma için örnek (servo, kol, vb.)
+void autoExampleAction() {          // mekanizma için örnek (örn. mechMotor(0, 50))
   tlog("Örnek işlem");
 }
 
@@ -823,16 +791,16 @@ const int AUTO_STEPS = sizeof(AUTO_ROUTE) / sizeof(AUTO_ROUTE[0]);
 // BEKLEME (delay) KOYMAYIN - beklemek için planner'da "Stop here" + "Wait" kullanın.
 // Hazır rotalarda (GERİ DÖNÜŞTÜR): Olay 1 = robot GDT penceresinin önünde, şişeyi bırak
 //                                  Olay 2 = robot rafın önünde ya da insan oyuncunun P'sinde, şişe almaya hazırlan
-// "Şişe bekle" noktasında robot, Olay 2'den sonra şişe sensörü (GPIO 5) basılana kadar bekler.
+// Motoru çalıştırdıysanız durdurmayı unutmayın: sonraki bir olayda mechMotor(i, 0) ya da otonom bitince robotEnd().
 void pathEvent(int id) {
   switch (id) {
     case 1:
       // şişeyi GDT penceresine bırak (pencere yerden 31-56 cm yükseklikte)
-      // örnek: servoAc(0, 90);
+      // örnek: mechMotor(0, 100);   // Motor 1 ileri
       break;
     case 2:
       // raftan şişe al
-      // örnek: servoAc(0, 0);
+      // örnek: mechMotor(1, 100);   // Motor 2 ileri
       break;
   }
 }
@@ -854,7 +822,6 @@ void autoDescribe(int i, char *b, size_t n) {
     case AS_GOTO:    snprintf(b, n, "Git (%.0f,%.0f) %.0f°", s.a, s.b, s.c); break;
     case AS_WAIT:    snprintf(b, n, "Bekle %.0f ms", s.a); break;
     case AS_CALL:    snprintf(b, n, "Çalıştır %s", s.name ? s.name : "işlem"); break;
-    case AS_WAIT_SW: snprintf(b, n, "Şişe bekle (en fazla %.0f ms)", s.a); break;
   }
 }
 
@@ -895,9 +862,6 @@ void autoBeginStep(int i) {
       autoTX = s.a;
       autoTY = s.b;
       autoTH = wrap180(s.c);
-      break;
-    case AS_WAIT_SW:
-      bottleWaitBegin();
       break;
     case AS_WAIT:
     case AS_CALL:
@@ -983,7 +947,7 @@ const float    PATH_ABORT_ERR_CM = 60;     // hedeften bu kadar uzaklaşırsa...
 const uint32_t PATH_ABORT_MS     = 700;    // ...ve bu kadar sürerse yol iptal, motorlar durur
 const float    PATH_SETTLE_ABORT_CM = 40;  // durma aşamasında hedefe bundan uzak kalırsa da iptal
 
-struct PathPt { float x, y, h, v, t; uint16_t w; uint8_t e, c; };   // cm, derece, % güç, sn (son kalkıştan), bekleme ms, olay, 1 = şişe sensörünü bekle
+struct PathPt { float x, y, h, v, t; uint16_t w; uint8_t e; };   // cm, derece, % güç, sn (son kalkıştan), bekleme ms, olay
 PathPt pathPts[PATH_MAX_PTS];
 int pathN = 0;
 int pathActive = 0;                   // 0 = koddaki AUTO_ROUTE, 1..4 = planner yolu
@@ -1031,9 +995,9 @@ void pathLoad() {
       if (p) strlcpy(pathName, p + 1, sizeof(pathName));
       continue;
     }
-    int x, y, h, v, w, e, c = 0;
+    int x, y, h, v, w, e;
     long t = 0;
-    int got = sscanf(line, "%d,%d,%d,%d,%d,%d,%ld,%d", &x, &y, &h, &v, &w, &e, &t, &c);
+    int got = sscanf(line, "%d,%d,%d,%d,%d,%d,%ld", &x, &y, &h, &v, &w, &e, &t);
     if (got == 6) oldFormat = true;
     if (pathN < PATH_MAX_PTS && got >= 7) {
       PathPt &p = pathPts[pathN++];
@@ -1044,7 +1008,6 @@ void pathLoad() {
       p.t = t / 1000.0f;
       p.w = (uint16_t)constrain(w, 0, 60000);
       p.e = (uint8_t)constrain(e, 0, 255);
-      p.c = c ? 1 : 0;
     }
   }
   f.close();
@@ -1102,10 +1065,6 @@ void pathArrived() {
     stopAll();
     pathPhase = PP_WAIT;
     pathPhaseStartMs = millis();
-    if (pathPts[pathSegEnd].c) {
-      tlog("Şişe bekleniyor (en fazla %.1f sn)", pathPts[pathSegEnd].w / 1000.0f);
-      bottleWaitBegin();
-    }
     return;
   }
   pathNextOrDone();
@@ -1262,20 +1221,7 @@ void pathTick() {
     case PP_WAIT: {
       stopAll();
       autoSpeedNow = autoTurnNow = 0;
-      const PathPt &wp = pathPts[pathSegEnd];
-      uint32_t waited = now - pathPhaseStartMs;
-      if (wp.c) {
-        // şişe bekle: sensör basılınca hemen devam, w = en fazla bekleme
-        if (bottleArrived()) {
-          tlog("Şişe alındı (%.1f sn bekledi)", waited / 1000.0f);
-          pathNextOrDone();
-        } else if (waited >= wp.w) {
-          tlog("Şişe gelmedi - %.1f sn sonra devam", waited / 1000.0f);
-          pathNextOrDone();
-        }
-      } else if (waited >= wp.w) {
-        pathNextOrDone();
-      }
+      if (now - pathPhaseStartMs >= pathPts[pathSegEnd].w) pathNextOrDone();
       break;
     }
     case PP_DONE:
@@ -1316,13 +1262,6 @@ void autonomousLoop() {
     if (stepMs >= (uint32_t)s.a) autoBeginStep(autoStep + 1);
     return;
   }
-  if (s.type == AS_WAIT_SW) {
-    stopAll();
-    autoSpeedNow = autoTurnNow = 0;
-    if (bottleArrived()) { tlog("Şişe alındı (%.1f sn)", stepMs / 1000.0f); autoBeginStep(autoStep + 1); }
-    else if (stepMs >= (uint32_t)s.a) { tlog("Şişe gelmedi - devam"); autoBeginStep(autoStep + 1); }
-    return;
-  }
 
   bool turnStep = (s.type == AS_TURN_TO || s.type == AS_TURN_BY);
   if (autoDriveToTarget(s.speed, turnStep)) {
@@ -1346,11 +1285,22 @@ void teleopInit() {
 
 // Teleop boyunca 50 Hz
 void teleopLoop() {
-  if (js.pressed(BTN_Y)) {
+  // LB/LT/RB/RT mekanizma motorlarında. Saha-yönlü sürüş Back, açı sıfırlama Start.
+  if (js.pressed(BTN_BACK)) {
     fieldOriented = !fieldOriented;
     tlog("Saha-yönlü sürüş: %s", fieldOriented ? "AÇIK" : "KAPALI");
   }
-  if (js.pressed(BTN_X)) resetHeading();
+  if (js.pressed(BTN_START)) resetHeading();
+
+  // Mekanizma motorları: basılıyken çalışır, bırakınca durur.
+  //   Motor 1 (kanal 1): LB = ileri, LT = geri      Motor 2 (kanal 15): RB = ileri, RT = geri
+  static const int MECH_FWD_BTN[MECH_N] = {BTN_LB, BTN_RB};
+  static const int MECH_REV_BTN[MECH_N] = {BTN_LT, BTN_RT};
+  static float mechPrev[MECH_N] = {0, 0};
+  for (int i = 0; i < MECH_N; i++) {
+    float m = (js.btn(MECH_FWD_BTN[i]) ? MECH_SPEED_PCT : 0.0f) - (js.btn(MECH_REV_BTN[i]) ? MECH_SPEED_PCT : 0.0f);
+    if (m != mechPrev[i]) { mechMotor(i, m); mechPrev[i] = m; }
+  }
 
   float fwd  =  deadzone(js.leftY);
   float left = -deadzone(js.leftX);
@@ -1363,9 +1313,7 @@ void teleopLoop() {
     fwd = rf; left = rl;
   }
 
-  float speed = NORMAL_SPEED;
-  if (js.btn(BTN_RB)) speed = TURBO_SPEED;
-  else if (js.btn(BTN_LB)) speed = SLOW_SPEED;
+  float speed = NORMAL_SPEED;   // LB/RB mekanizmaya verildi: yavaş/turbo kaldırıldı
 
   drive(fwd * speed, left * speed, turn * speed);
 }
@@ -1373,7 +1321,7 @@ void teleopLoop() {
 // Stop / EMERGENCY STOP / bağlantı kopunca bir kez
 void robotEnd() {
   stopAll();
-  servoHepsiniBirak();   // Stop / Acil durdur / bağlantı kopması: servo darbeleri de kesilir
+  mechAllStop();   // Stop / Acil durdur / bağlantı kopması: mekanizma motorları da durur
 }
 
 // ================= MAÇ AKIŞI =================
@@ -1867,7 +1815,7 @@ void dsTick() {
     else if (!strcmp(c.name, "reboot")) { tlog("Yeniden başlatılıyor..."); stopAll(); delay(200); ESP.restart(); }
     else if (!strcmp(c.name, "chan")) applyChannel(c.a);
     else if (estopped) tlog("ACİL DURDURULDU - yeniden başlatma gerekli");
-    else if (!strcmp(c.name, "servo")) { if (matchState != ST_AUTO) servoCmd(c.a, c.b); }   // Panel servo testi (otonomda kapalı)
+    else if (!strcmp(c.name, "mech")) { if (matchState != ST_AUTO) mechMotor(c.a, c.b); }   // Panel motor testi: a = motor 0..1, b = -100..100 % (otonomda kapalı)
     else if (!strcmp(c.name, "init")) { if (matchState == ST_STANDBY || matchState == ST_STOPPED) dsInit(); }
     else if (!strcmp(c.name, "start")) {
       if (matchState == ST_INIT) {
@@ -1942,7 +1890,7 @@ void dsTick() {
            "\"heap\":%lu,\"heapT\":%lu,\"rssi\":%d,\"dm\":%d,\"ja\":%lu,\"cl\":%d,\"ld\":%d,"
            "\"x\":%.1f,\"y\":%.1f,\"h\":%.1f,\"bno\":%d,"
            "\"rpm\":[%.0f,%.0f,%.0f,%.0f],\"p\":[%.0f,%.0f,%.0f,%.0f],"
-           "\"pa\":%d,\"pn\":%d,\"pi\":%d,\"d\":[%.1f,%.1f,%.1f,%.1f],\"sw\":%d,\"pc\":%d",
+           "\"pa\":%d,\"pn\":%d,\"pi\":%d,\"d\":[%.1f,%.1f,%.1f,%.1f],\"pc\":%d,\"mm\":[%.0f,%.0f]",
            BATT_PIN >= 0 ? battVolts : -1.0f, BATT_WARN_V, BATT_LOW_V,
            (int)matchState, autoLeft, (unsigned long)(autoDurationMs / 1000), autoEnabled, estopped, safetyLock, fieldOriented,
            (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getHeapSize(), staRssi, deadlineMiss,
@@ -1951,7 +1899,7 @@ void dsTick() {
            rpm[0], rpm[1], rpm[2], rpm[3], motorPower[0], motorPower[1], motorPower[2], motorPower[3],
            pathActive, pathN, (pathMode && matchState == ST_AUTO) ? pathIdx : -1,
            counts[0] * CM_PER_COUNT, counts[1] * CM_PER_COUNT, counts[2] * CM_PER_COUNT, counts[3] * CM_PER_COUNT,
-           BOTTLE_SW_PIN < 0 ? -1 : (int)bottleIn, pcaOk ? 1 : 0);
+           pcaOk ? 1 : 0, mechPct[0], mechPct[1]);
   portENTER_CRITICAL(&dsMux);
   memcpy(statusCore, core, sizeof(core));
   if (dirty) { memcpy(telJson, telEsc, sizeof(telEsc)); telJsonSeq = seq; }
@@ -1960,7 +1908,7 @@ void dsTick() {
 
 // ================= SERİ KOMUTLAR (test) =================
 void printHelp() {
-  Serial.println("Komutlar: p <fl> <fr> <rl> <rr> | d <ileri> <sol> <don> | v <kanal> <derece> (servo) | a (otonom test) | s | z | r | e");
+  Serial.println("Komutlar: p <fl> <fr> <rl> <rr> | d <ileri> <sol> <don> | m <motor 1-2> <-100..100> | n <motor 1-2> <notr us> | a (otonom test) | s | z | r | e");
 }
 
 void handleSerial() {
@@ -1998,13 +1946,21 @@ void handleSerial() {
       } else Serial.println("Kullanim: d <ileri> <sol> <don>");
       break;
     }
-    case 'v': {   // servo testi: v <kanal 0-5> <derece, -1 = bırak>
-      int ch, dg;
-      if (sscanf(arg, "%d %d", &ch, &dg) == 2 && ch >= 0 && ch < SERVO_N) {
+    case 'm': {   // mekanizma motoru testi: m <motor 1-2> <-100..100 %, 0 = dur>
+      int mi, pc;
+      if (sscanf(arg, "%d %d", &mi, &pc) == 2 && mi >= 1 && mi <= MECH_N) {
         if (matchState == ST_AUTO) { Serial.println(">> Otonom calisiyor - once durdurun"); break; }
-        servoCmd(ch, dg);
-        Serial.printf(">> Servo %d (PCA kanal %d): %s%s\n", ch + 1, ch, dg < 0 ? "birakildi" : "derece ayarlandi", pcaOk ? "" : "  (PCA9685 YOK!)");
-      } else Serial.println("Kullanim: v <kanal 0-5> <derece, -1 = birak>");
+        mechMotor(mi - 1, pc);
+        Serial.printf(">> Motor %d (PCA kanal %d): %%%d%s\n", mi, MECH_CH[mi - 1], pc, pcaOk ? "" : "  (PCA9685 YOK!)");
+      } else Serial.println("Kullanim: m <motor 1-2> <-100..100>");
+      break;
+    }
+    case 'n': {   // mekanizma motoru nötr darbe ayarı: n <motor 1-2> <1400-1600 µs>
+      int mi, us;
+      if (sscanf(arg, "%d %d", &mi, &us) == 2 && mi >= 1 && mi <= MECH_N && us >= 1400 && us <= 1600) {
+        MECH_STOP_US[mi - 1] = us; mechMotor(mi - 1, 0);
+        Serial.printf(">> Motor %d notr darbe = %d us (bostayken donmeyen degeri koda MECH_STOP_US olarak yazin)\n", mi, us);
+      } else Serial.println("Kullanim: n <motor 1-2> <1400-1600>");
       break;
     }
     case 'a':   // Driver Station olmadan otonom testi (30 sn, sonra teleop'ta bekler)
@@ -2052,7 +2008,6 @@ void setup() {
   tlog("Açılma nedeni: %s", resetReasonText(esp_reset_reason()));
   pidLoadPrefs();
   if (ESTOP_PIN >= 0) pinMode(ESTOP_PIN, INPUT_PULLUP);
-  if (BOTTLE_SW_PIN >= 0) pinMode(BOTTLE_SW_PIN, INPUT_PULLUP);
   if (BATT_PIN >= 0) { pinMode(BATT_PIN, INPUT); analogSetPinAttenuation(BATT_PIN, ADC_11db); }
 
   // 1) Motor PWM - sürücüler açılışta nötr görmeli
@@ -2090,7 +2045,7 @@ void setup() {
   Wire.setClock(100000);
   i2cScan();
   bnoBegin(10, true);
-  servoBegin();
+  pcaBegin();
   delay(100);
   imuUpdate();
   imuZero = imuRawHeading;
@@ -2134,7 +2089,6 @@ void loop() {
     odometryStep();
     updateJoystick();
     safetyCheck();
-    bottleUpdate();
     if (!encTestMode) { matchTick(); if (!safetyLock && !estopped) velControlStep(); }
   }
   if (now - lastDs >= 50) { lastDs = now; dsTick(); }
