@@ -3,3 +3,9 @@
 !/.gitignore
 !/sensor_karti/
 !/.gitattributes
+*.pdsbak
+*.DO
+*.EDF
+*.sts
+*.rte
+sensor_karti/*.log

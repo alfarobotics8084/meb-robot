@@ -28,10 +28,10 @@ void loop() {
 
 - Proteus 8 projesi: `C:\Users\makina\Desktop\Sensor_Optokuplor_Koruma.pdsprj` (eski kopya: `C:\Users\Public\Documents\`)
 - Baskı PDF'i: `C:\Users\makina\Desktop\Sensor_Optokuplor_Koruma.PDF`
-- 33 × 45 mm, tek katlı (alt bakır), T25 yollar.
+- ~68 × 62 mm, tek katlı (alt bakır), **T100 yollar (2.54 mm)**; PC817'ye giden 4 yol T60 (1.52 mm) — PC817 pinleri 2.54 mm aralıklı, T100 yan yana iki pine sığmıyor. **Pedler büyük:** klemens/diyot/direnç/PTC 4.06 mm yuvarlak (projede stil adı hâlâ C-100-60 ama çapı 160th yapıldı), PC817 1.52 × 5.08 mm uzun oval (STDDIL stili 60th × 200th yapıldı). Boşluklar 0.5 mm (20th). 2026-12-10: pedler büyütüldü, kart büyütüldü, D2 ve PC817 180° çevrildi, PC817 yolları elle çizildi, gerisi otomatik; eski T25/T40/T60 halleri git geçmişinde.
 - Devre:
   ```
-  Akü +12V ──[PTC 0.5A]──[1N5819]──┬──[TVS P6KE15A]── 0V
+  Akü +12V ──[PTC 0.5A]──[1N5819]──┬──[TVS P6KE22A]── 0V
                                     ├──► J4 (+) → ESP32 DC jak
                                     └──► Sensör kahverengi
   Sensör siyah ──[2.2k]── PC817 pin1 ; PC817 pin2 ── 0V
@@ -41,15 +41,15 @@ void loop() {
   - J1 (üst sol): 1 akü + · 2 akü −
   - J4 (üst sağ): 1 ESP32 DC jak + · 2 −
   - J2 (alt sol): 1 kahverengi · 2 mavi · 3 siyah
-  - J3 (alt sağ): 1 P27 · 2 GND
-- Proteus kütüphanesinde olmadığı için şemada D1 = 1N4007 (karta 1N5819 takılacak), D2 = 1N4744A sembolü (karta P6KE15A takılacak, DO-41, delik 1 mm).
+  - J3 (alt sağ): **sol vida GND, sağ vida P27** (2026-12-10 T100 çiziminde yer değişti; pin numarası: sağ = J3-1 P27, sol = J3-2 GND)
+- Proteus kütüphanesinde olmadığı için şemada D1 = 1N4007 (karta 1N5819 takılacak), D2 = 1N4744A sembolü (karta P6KE22A takılacak, DO-41, delik 1 mm — P6KE15A yerine seçildi: 14.4V şarjda iletmiyor, darbede ~31V sınırlıyor).
 - Çıkarılan parçalar (kullanıcı istemedi): D3 1N4148, R2 10k, R3 1k, C1 100nF.
 
 ## Kart 2 — Akü Gerilim Ölçüm Kartı
 
 - Proteus 8 projesi: `C:\Users\makina\Desktop\Aku_Gerilim_Olcum.pdsprj` (eski hali: `C:\Users\makina\Documents\`)
 - Baskı PDF'i: `C:\Users\makina\Desktop\Aku_Gerilim_Olcum.PDF`
-- ~24 × 30 mm, tek katlı, **T40 yollar, C-100-60 pedler**.
+- ~24 × 30 mm, tek katlı, **T60 yollar, C-100-60 pedler**. Boşluklar 0.5 mm (20th).
 - Devre: Akü + ── R1 100k ──┬── R2 22k ── GND ; C1 100nF ölçüm noktası–GND ; ölçüm noktası → ESP32 **G34** (≈2.16V @ 12V).
 - C1 kılıfı büyük pedler yüzünden **CAP20** (5.08 mm) yapıldı.
 - Klemensler: J1 = sol akü +, sağ akü − · J2 = sol GND, sağ G34.
