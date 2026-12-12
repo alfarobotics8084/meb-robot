@@ -30,7 +30,7 @@ void loop() {
 
 - Proteus 8 projesi: `Sensor_Optokuplor_Koruma.pdsprj` (bu klasörde; kopyaları masaüstünde ve `C:\Users\Public\Documents\`)
 - Baskı PDF'i: `Sensor_Optokuplor_Koruma.PDF` (bu klasörde)
-- ~68 × 62 mm, tek katlı (alt bakır), **T100 yollar (2.54 mm)**; PC817'ye giden 4 yol T60 (1.52 mm) — PC817 pinleri 2.54 mm aralıklı, T100 yan yana iki pine sığmıyor. **Pedler büyük:** klemens/diyot/direnç/PTC 4.06 mm yuvarlak (projede stil adı hâlâ C-100-60 ama çapı 160th yapıldı), PC817 1.52 × 5.08 mm uzun oval (STDDIL stili 60th × 200th yapıldı). Boşluklar 0.5 mm (20th). 2026-12-10: pedler büyütüldü, kart büyütüldü, D2 ve PC817 180° çevrildi, PC817 yolları elle çizildi, gerisi otomatik; eski T25/T40/T60 halleri git geçmişinde.
+- ~68 × 62 mm, tek katlı (alt bakır), **T100 yollar (2.54 mm)**; PC817'ye giden 4 yol T60 (1.52 mm) — PC817 pinleri 2.54 mm aralıklı, T100 yan yana iki pine sığmıyor. **Pedler büyük:** klemens/diyot/direnç/PTC 4.06 mm yuvarlak (projede stil adı hâlâ C-100-60 ama çapı 160th yapıldı), PC817 2.03 mm yuvarlak (STDDIL stili 80th × 80th, Rounded, yarıçap 39th — 2.54 mm pin aralığında sığan en büyük yuvarlak; 2026-12-11). Boşluklar 0.5 mm (20th). 2026-12-10: pedler büyütüldü, kart büyütüldü, D2 ve PC817 180° çevrildi, PC817 yolları elle çizildi, gerisi otomatik; eski T25/T40/T60 halleri git geçmişinde.
 - Devre:
   ```
   Akü +12V ──[PTC 0.5A]──[1N5819]──┬──[TVS P6KE22A]── 0V
@@ -51,7 +51,7 @@ void loop() {
 
 - Proteus 8 projesi: `Aku_Gerilim_Olcum.pdsprj` (bu klasörde; kopyası masaüstünde, eski hali `C:\Users\makina\Documents\`)
 - Baskı PDF'i: `Aku_Gerilim_Olcum.pdf` (bu klasörde)
-- ~24 × 30 mm, tek katlı, **T60 yollar, C-100-60 pedler**. Boşluklar 0.5 mm (20th).
+- ~24 × 30 mm, tek katlı, **T100 yollar (2.54 mm), 4.06 mm yuvarlak pedler** (sensör kartıyla aynı ölçüler; stil adı hâlâ C-100-60, çapı 160th yapıldı, 2026-12-11). Boşluklar 0.5 mm (20th). Kart boyutu değişmedi, sığdı.
 - Devre: Akü + ── R1 100k ──┬── R2 22k ── GND ; C1 100nF ölçüm noktası–GND ; ölçüm noktası → ESP32 **G34** (≈2.16V @ 12V).
 - C1 kılıfı büyük pedler yüzünden **CAP20** (5.08 mm) yapıldı.
 - Klemensler: J1 = sol akü +, sağ akü − · J2 = sol GND, sağ G34.
