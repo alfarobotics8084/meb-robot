@@ -339,7 +339,7 @@ function render(){const d=S;
  $('batt').style.display=bOn?'':'none';
  if(bOn)battUI(d,bv,bOk);
  const r=[['X',d.x.toFixed(1)+' cm'],['Y',d.y.toFixed(1)+' cm'],['Açı',d.h.toFixed(1)+'°'],['BNO055',d.bno?'Tamam':'Yok'],
-  ['Akü',bOn?(bOk?bv.toFixed(2)+' V':'Bağlı değil'):'Kapalı'],['Saha-yönlü sürüş',d.fo?'AÇIK':'KAPALI'],['Güvenlik kilidi',d.lk?'KİLİTLİ':'Açık'],
+  ['Akü',bOn?(bOk?bv.toFixed(2)+' V':'Bağlı değil'):'Kapalı'],['Saha-yönlü sürüş',d.fo?'AÇIK':'KAPALI'],['Güvenlik kilidi',d.lk?'KİLİTLİ':'Açık'],['Şişe sensörü',d.sn===undefined||d.sn<0?'Kapalı':(d.sn?'ŞİŞE VAR':'boş')],
   ['Motor kartı (PCA9685)',d.pc===undefined?'-':(d.pc?'Bulundu':'YOK')]].concat((d.mm||[]).map((v,i)=>['Motor '+(i+1),'%'+Math.round(v)])).concat(['FL','FR','RL','RR'].map((n,i)=>[n,`${d.d?d.d[i].toFixed(1)+' cm · ':''}${Math.round(d.rpm[i])} rpm · %${Math.round(d.p[i])}`]));
  $('robotTbl').innerHTML=r.map(x=>`<tr><td>${x[0]}</td><td>${x[1]}</td></tr>`).join('');
  $('nRssi').textContent=d.rssi?d.rssi+' dBm':'-';$('nDm').textContent=d.dm?'EVET':'Yok';

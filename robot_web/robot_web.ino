@@ -45,7 +45,8 @@
  *   BNO055  VIN 3.3V, GND, SDA 21, SCL 22  (adres 0x28/0x29 otomatik bulunur)
  *   ESTOP_PIN (GPIO14) - GND arası buton: basınca motorlar durur + KİLİT 
  *   BATT_PIN (GPIO34) - akü voltaj bölücü orta noktası (100k / 22k), bkz. "AKÜ VOLTAJI"
- *   ŞİŞE SENSÖRÜ (GPIO5) - Lanbao PR18TS-BC40DPR siyah kablo, 10k / 3.3k bölücüyle, bkz. "ŞİŞE SENSÖRÜ"
+ *   SENSOR_PIN (GPIO5) - Lanbao PR18TS-BC40DPR, optokuplörlü sensör kartı J3 (P27 yazan vida -> GPIO5, GND vida -> GND),
+ *     bkz. "ŞİŞE SENSÖRÜ". GPIO27 ön-sol enkoderde, sensör oraya BAĞLANMAZ.
  *
  * Seri Monitör (115200 baud, "Newline") test komutları (maç çalışmıyorken):
  *   p <fl> <fr> <rl> <rr> | d <ileri> <sol> <don> | a | s | z | r | e
@@ -285,6 +286,29 @@ void batteryUpdate() {
   if (battVolts > 3 && battVolts < BATT_LOW_V && !warned) { warned = true; tlog("UYARI: Akü zayıf (%.1f V)", battVolts); }
   if (battVolts > BATT_LOW_V + 0.5f) warned = false;
 }
+
+// ================= ŞİŞE SENSÖRÜ =================
+// Lanbao PR18TS-BC40DPR (PNP, 40 cm) -> optokuplörlü sensör kartı (PC817) -> SENSOR_PIN.
+// PC817 çıkışı açık kollektör: cisim varken pini GND'ye çeker (LOW), yokken dahili pull-up HIGH tutar.
+// Kodda kullanım:  if (sensorSees()) { ... }      Değişince telemetriye "Sensör: ŞİŞE VAR / boş" yazar.
+const int      SENSOR_PIN         = 5;     // -1 = kapalı
+const uint32_t SENSOR_DEBOUNCE_MS = 20;    // bu kadar süre aynı kalmazsa değişim sayılmaz
+bool sensorState = false;                  // true = sensör cisim görüyor
+
+void sensorUpdate() {
+  if (SENSOR_PIN < 0) return;
+  static uint32_t changeMs = 0;
+  bool raw = digitalRead(SENSOR_PIN) == LOW;
+  uint32_t now = millis();
+  if (raw == sensorState) { changeMs = 0; return; }
+  if (!changeMs) { changeMs = now ? now : 1; return; }
+  if (now - changeMs < SENSOR_DEBOUNCE_MS) return;
+  sensorState = raw;
+  changeMs = 0;
+  tlog("Sensör: %s", sensorState ? "ŞİŞE VAR" : "boş");
+}
+
+bool sensorSees() { return sensorState; }
 
 // ================= SÜRÜŞ MOTORU PWM (goBILDA sürücü, 50 Hz darbe) =================
 const int PWM_FREQ  = 50;
@@ -1459,7 +1483,7 @@ PendingCmd cmdQueue[8];
 int cmdHead = 0, cmdTail = 0;
 
 // loop'un hazırladığı durum (dsMux ile korunur)
-char statusCore[680] = "\"st\":0";
+char statusCore[720] ="\"st\":0";
 char telJson[TEL_SIZE * 2 + 8] = "\"\"";
 uint32_t telJsonSeq = 0;
 
@@ -1890,7 +1914,7 @@ void dsTick() {
            "\"heap\":%lu,\"heapT\":%lu,\"rssi\":%d,\"dm\":%d,\"ja\":%lu,\"cl\":%d,\"ld\":%d,"
            "\"x\":%.1f,\"y\":%.1f,\"h\":%.1f,\"bno\":%d,"
            "\"rpm\":[%.0f,%.0f,%.0f,%.0f],\"p\":[%.0f,%.0f,%.0f,%.0f],"
-           "\"pa\":%d,\"pn\":%d,\"pi\":%d,\"d\":[%.1f,%.1f,%.1f,%.1f],\"pc\":%d,\"mm\":[%.0f,%.0f]",
+           "\"pa\":%d,\"pn\":%d,\"pi\":%d,\"d\":[%.1f,%.1f,%.1f,%.1f],\"pc\":%d,\"mm\":[%.0f,%.0f],\"sn\":%d",
            BATT_PIN >= 0 ? battVolts : -1.0f, BATT_WARN_V, BATT_LOW_V,
            (int)matchState, autoLeft, (unsigned long)(autoDurationMs / 1000), autoEnabled, estopped, safetyLock, fieldOriented,
            (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getHeapSize(), staRssi, deadlineMiss,
@@ -1899,7 +1923,7 @@ void dsTick() {
            rpm[0], rpm[1], rpm[2], rpm[3], motorPower[0], motorPower[1], motorPower[2], motorPower[3],
            pathActive, pathN, (pathMode && matchState == ST_AUTO) ? pathIdx : -1,
            counts[0] * CM_PER_COUNT, counts[1] * CM_PER_COUNT, counts[2] * CM_PER_COUNT, counts[3] * CM_PER_COUNT,
-           pcaOk ? 1 : 0, mechPct[0], mechPct[1]);
+           pcaOk ? 1 : 0, mechPct[0], mechPct[1], SENSOR_PIN < 0 ? -1 : (sensorState ? 1 : 0));
   portENTER_CRITICAL(&dsMux);
   memcpy(statusCore, core, sizeof(core));
   if (dirty) { memcpy(telJson, telEsc, sizeof(telEsc)); telJsonSeq = seq; }
@@ -2009,6 +2033,7 @@ void setup() {
   pidLoadPrefs();
   if (ESTOP_PIN >= 0) pinMode(ESTOP_PIN, INPUT_PULLUP);
   if (BATT_PIN >= 0) { pinMode(BATT_PIN, INPUT); analogSetPinAttenuation(BATT_PIN, ADC_11db); }
+  if (SENSOR_PIN >= 0) { pinMode(SENSOR_PIN, INPUT_PULLUP); sensorState = digitalRead(SENSOR_PIN) == LOW; }
 
   // 1) Motor PWM - sürücüler açılışta nötr görmeli
   for (int i = 0; i < NUM_MOTORS; i++) {
@@ -2087,6 +2112,7 @@ void loop() {
   if (now - lastControl >= CONTROL_PERIOD_MS) {
     lastControl = now;
     odometryStep();
+    sensorUpdate();
     updateJoystick();
     safetyCheck();
     if (!encTestMode) { matchTick(); if (!safetyLock && !estopped) velControlStep(); }
