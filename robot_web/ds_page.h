@@ -144,7 +144,7 @@ td:last-child{font-family:ui-monospace,Consolas,monospace}
     <h2>Mekanizma Motorları (PCA9685)</h2>
     <div id="svRows"></div>
     <div class="row"><button id="svOff">Hepsini durdur</button><span id="svSt" class="hint" style="margin:0"></span></div>
-    <div class="hint">Kolla sürüşte (teleop): Motor 1 (kanal 1) A basılıyken ileri, B basılıyken geri; Motor 2 (kanal 15) X basılıyken ileri, Y basılıyken geri çalışır. Bırakınca durur. Kaydırıcı bırakılınca motor durur (otonomda kapalı). Yön ters ise kodda MECH_DIR, boştayken dönüyorsa MECH_STOP_US ayarlanır.</div>
+    <div class="hint">Kolla sürüşte (teleop): Motor 1 (kanal 1) LB ileri / LT geri; Motor 2 (kanal 15) RB ileri / RT geri; Motor 3 (kanal 14) A ileri / B geri çalışır. Bırakınca durur. Kaydırıcı bırakılınca motor durur (otonomda kapalı). Yön ters ise kodda MECH_DIR, boştayken dönüyorsa MECH_STOP_US ayarlanır.</div>
   </div>
   <div class="card wide">
     <h2>Telemetri</h2>
@@ -173,6 +173,7 @@ td:last-child{font-family:ui-monospace,Consolas,monospace}
       <tr><td>Sağ çubuk (yatay)</td><td>Dönme</td></tr>
       <tr><td>LB / LT (basılı)</td><td>Motor 1 (kanal 1) ileri / geri</td></tr>
       <tr><td>RB / RT (basılı)</td><td>Motor 2 (kanal 15) ileri / geri</td></tr>
+      <tr><td>A / B (basılı)</td><td>Motor 3 (kanal 14) ileri / geri</td></tr>
       <tr><td>Back</td><td>Saha-yönlü sürüş aç / kapat</td></tr>
       <tr><td>Start</td><td>Açıyı sıfırla (robotun baktığı yön 0° olur)</td></tr>
     </table>
@@ -423,8 +424,8 @@ async function loadInfo(){try{const r=await fetch('/info',{cache:'no-store'});co
  $('sFl').textContent=`${Math.round(i.sketch/1024)} / ${Math.round(i.flash/1024)} KB`;$('sFree').textContent=Math.round(i.free/1024)+' KB'}catch(e){}}
 setInterval(()=>{if($('p-logs').classList.contains('on'))loadInfo()},2000);
 
-// Mekanizma motorları: kaydırıcı -100..100 %, bırakınca 0 (dur). Motor 1 = PCA kanal 1, Motor 2 = PCA kanal 15
-const MECH=[{n:'Motor 1',ch:1},{n:'Motor 2',ch:15}];
+// Mekanizma motorları: kaydırıcı -100..100 %, bırakınca 0 (dur). Motor 1 = PCA kanal 1, Motor 2 = PCA kanal 15, Motor 3 = PCA kanal 14
+const MECH=[{n:'Motor 1',ch:1},{n:'Motor 2',ch:15},{n:'Motor 3',ch:14}];
 $('svRows').innerHTML=MECH.map((m,i)=>`<div class="row"><label for="sv${i}">${m.n} <span style="color:var(--dim);font-size:12px">(kanal ${m.ch})</span></label><input type="range" id="sv${i}" min="-100" max="100" value="0" style="flex:1;margin:0 8px"><b id="svv${i}" style="min-width:44px;text-align:right">0%</b></div>`).join('');
 let svSent=MECH.map(()=>0);
 MECH.forEach((m,i)=>{const el=$('sv'+i);

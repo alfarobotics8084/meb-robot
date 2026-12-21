@@ -12,7 +12,7 @@ Bu dosya claude.ai'deki sohbetin özetidir. Claude Code'da bu klasörü açıp "
 
 ## ESP32 bağlantısı
 
-- Sensör sinyali → **GPIO 5** (robot_web kodunda `SENSOR_PIN`, `INPUT_PULLUP`). Cisim varken **LOW**. Kartta J3 vidasının adı "P27" kaldı ama **GPIO 27 robot_web'de ön-sol enkoder (FL ENC_A)**; sensör kablosu G5'e takılır (2026-12-12). Kodda `sensorSees()`, Sürücü İstasyonu Panel > "Şişe sensörü".
+- Sensör sinyali → **GPIO 15** (robot_web kodunda `SENSOR_PIN`, `INPUT_PULLUP`). Cisim varken **LOW**. Kartta J3 vidasının adı "P27" kaldı ama **GPIO 27 robot_web'de ön-sol enkoder (FL ENC_A)**; sensör kablosu G15'e takılır (2026-12-20; önce G5 idi). Kodda `sensorSees()`, Sürücü İstasyonu Panel > "Şişe sensörü".
 - ESP32 pinlerine en fazla 3.3V (mutlak sınır 3.6V). 12V asla doğrudan pine gelmeyecek.
 
 ```cpp

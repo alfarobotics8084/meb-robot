@@ -17,7 +17,7 @@
  * TELEOP KOL TUŞLARI (teleopLoop içinde, değiştirebilirsiniz)
  *   Sol çubuk: ileri/geri + yana kayma   Sağ çubuk X: dönme
  *   Hız sabit: %NORMAL_SPEED (yavaş/turbo tuşu yok)
- *   Motor 1: LB ileri / LT geri     Motor 2: RB ileri / RT geri   (basılıyken)
+ *   Motor 1: LB ileri / LT geri     Motor 2: RB ileri / RT geri   Motor 3: A ileri / B geri   (basılıyken)
  *   Back: saha-yönlü sürüş aç/kapa  Start: heading + konum sıfırla
  *
  * KENDİ KODUNUZ: aşağıdaki "MAÇ FONKSİYONLARI" bölümü
@@ -45,7 +45,7 @@
  *   BNO055  VIN 3.3V, GND, SDA 21, SCL 22  (adres 0x28/0x29 otomatik bulunur)
  *   ESTOP_PIN (GPIO14) - GND arası buton: basınca motorlar durur + KİLİT 
  *   BATT_PIN (GPIO34) - akü voltaj bölücü orta noktası (100k / 22k), bkz. "AKÜ VOLTAJI"
- *   SENSOR_PIN (GPIO5) - Lanbao PR18TS-BC40DPR, optokuplörlü sensör kartı J3 (P27 yazan vida -> GPIO5, GND vida -> GND),
+ *   SENSOR_PIN (GPIO15) - Lanbao PR18TS-BC40DPR, optokuplörlü sensör kartı J3 (P27 yazan vida -> GPIO15, GND vida -> GND),
  *     bkz. "ŞİŞE SENSÖRÜ". GPIO27 ön-sol enkoderde, sensör oraya BAĞLANMAZ.
  *
  * Seri Monitör (115200 baud, "Newline") test komutları (maç çalışmıyorken):
@@ -200,17 +200,21 @@ const int      ESTOP_PIN       = 14;    // -1 = kapalı
 //   mechMotor(1, -100);  // Motor 2 tam hız geri
 //   mechMotor(0, 0);     // Motor 1 dur
 //   mechAllStop();       // hepsi dur
-// Panel > "Mekanizma Motorları" kartı ve Seri Monitör "m <motor 1-2> <-100..100>" ile elle denenir.
+// Panel > "Mekanizma Motorları" kartı ve Seri Monitör "m <motor 1-3> <-100..100>" ile elle denenir.
 const uint8_t PCA_ADDR = 0x40;
-const int MECH_N = 2;
-const char *MECH_NAME[MECH_N] = {"Motor 1", "Motor 2"};
-const int   MECH_CH[MECH_N]  = {1, 15};       // PCA9685 kanalı (Motor 1 = kanal 1, Motor 2 = kanal 15)
-const float MECH_DIR[MECH_N] = {1, 1};        // yön ters ise -1 yapın
+const int MECH_N = 3;
+const char *MECH_NAME[MECH_N] = {"Motor 1", "Motor 2", "Motor 3"};
+const int   MECH_CH[MECH_N]  = {1, 15, 14};   // PCA9685 kanalı (Motor 1 = kanal 1, Motor 2 = kanal 15, Motor 3 = kanal 14)
+const float MECH_DIR[MECH_N] = {1, 1, 1};        // yön ters ise -1 yapın
 // Nötr darbe: motor boştayken dönüyorsa 1480-1520 arasında ayarlayın.
-// Seri Monitör'den "n <motor 1-2> <µs>" ile canlı denenir; bulduğunuz değeri buraya yazın.
-float MECH_STOP_US[MECH_N] = {1520, 1520};
+// Seri Monitör'den "n <motor 1-3> <µs>" ile canlı denenir; bulduğunuz değeri buraya yazın.
+float MECH_STOP_US[MECH_N] = {1520, 1520, 1520};
 const float MECH_SPEED_PCT = 100;             // kol tuşuyla çalışırken güç (%)
-float mechPct[MECH_N] = {0, 0};               // son komut (%)
+// Fren / tutma gücü (%): ileri tuşu bırakılınca motor bu güçle ileri yönde tutar, yük geri kaymaz.
+// 0 = kapalı (motor durur). Motor 3 için başlangıç %15; kayıyorsa artırın, ısınıyor/zorlanıyorsa azaltın.
+// Tutma, Stop / Acil durdur / bağlantı kopması / geri tuşu ile kalkar.
+const float MECH_HOLD_PCT[MECH_N] = {0, 0, 15};
+float mechPct[MECH_N] = {0, 0, 0};               // son komut (%)
 bool pcaOk = false;
 
 bool pcaWrite(uint8_t reg, const uint8_t *d, uint8_t n) {
@@ -291,7 +295,7 @@ void batteryUpdate() {
 // Lanbao PR18TS-BC40DPR (PNP, 40 cm) -> optokuplörlü sensör kartı (PC817) -> SENSOR_PIN.
 // PC817 çıkışı açık kollektör: cisim varken pini GND'ye çeker (LOW), yokken dahili pull-up HIGH tutar.
 // Kodda kullanım:  if (sensorSees()) { ... }      Değişince telemetriye "Sensör: ŞİŞE VAR / boş" yazar.
-const int      SENSOR_PIN         = 5;     // -1 = kapalı
+const int      SENSOR_PIN         = 15;    // -1 = kapalı
 const uint32_t SENSOR_DEBOUNCE_MS = 20;    // bu kadar süre aynı kalmazsa değişim sayılmaz
 bool sensorState = false;                  // true = sensör cisim görüyor
 
@@ -1318,12 +1322,17 @@ void teleopLoop() {
 
   // Mekanizma motorları: basılıyken çalışır, bırakınca durur.
   //   Motor 1 (kanal 1): LB = ileri, LT = geri      Motor 2 (kanal 15): RB = ileri, RT = geri
-  static const int MECH_FWD_BTN[MECH_N] = {BTN_LB, BTN_RB};
-  static const int MECH_REV_BTN[MECH_N] = {BTN_LT, BTN_RT};
-  static float mechPrev[MECH_N] = {0, 0};
+  //   Motor 3 (kanal 14): A = ileri, B = geri
+  static const int MECH_FWD_BTN[MECH_N] = {BTN_LB, BTN_RB, BTN_A};
+  static const int MECH_REV_BTN[MECH_N] = {BTN_LT, BTN_RT, BTN_B};
+  static float mechPrev[MECH_N] = {0, 0, 0};
+  static bool  mechWasFwd[MECH_N] = {false, false, false};   // son hareket ileri miydi (fren için)
   for (int i = 0; i < MECH_N; i++) {
     float m = (js.btn(MECH_FWD_BTN[i]) ? MECH_SPEED_PCT : 0.0f) - (js.btn(MECH_REV_BTN[i]) ? MECH_SPEED_PCT : 0.0f);
-    if (m != mechPrev[i]) { mechMotor(i, m); mechPrev[i] = m; }
+    if (m > 0) mechWasFwd[i] = true; else if (m < 0) mechWasFwd[i] = false;
+    // Fren modu: tuş bırakılınca ileri yönde küçük tutma gücü uygula (geri kaymayı engeller)
+    float cmd = (m == 0 && mechWasFwd[i]) ? MECH_HOLD_PCT[i] : m;
+    if (cmd != mechPrev[i]) { mechMotor(i, cmd); mechPrev[i] = cmd; }
   }
 
   float fwd  =  deadzone(js.leftY);
@@ -1839,7 +1848,7 @@ void dsTick() {
     else if (!strcmp(c.name, "reboot")) { tlog("Yeniden başlatılıyor..."); stopAll(); delay(200); ESP.restart(); }
     else if (!strcmp(c.name, "chan")) applyChannel(c.a);
     else if (estopped) tlog("ACİL DURDURULDU - yeniden başlatma gerekli");
-    else if (!strcmp(c.name, "mech")) { if (matchState != ST_AUTO) mechMotor(c.a, c.b); }   // Panel motor testi: a = motor 0..1, b = -100..100 % (otonomda kapalı)
+    else if (!strcmp(c.name, "mech")) { if (matchState != ST_AUTO) mechMotor(c.a, c.b); }   // Panel motor testi: a = motor 0..2, b = -100..100 % (otonomda kapalı)
     else if (!strcmp(c.name, "init")) { if (matchState == ST_STANDBY || matchState == ST_STOPPED) dsInit(); }
     else if (!strcmp(c.name, "start")) {
       if (matchState == ST_INIT) {
@@ -1914,7 +1923,7 @@ void dsTick() {
            "\"heap\":%lu,\"heapT\":%lu,\"rssi\":%d,\"dm\":%d,\"ja\":%lu,\"cl\":%d,\"ld\":%d,"
            "\"x\":%.1f,\"y\":%.1f,\"h\":%.1f,\"bno\":%d,"
            "\"rpm\":[%.0f,%.0f,%.0f,%.0f],\"p\":[%.0f,%.0f,%.0f,%.0f],"
-           "\"pa\":%d,\"pn\":%d,\"pi\":%d,\"d\":[%.1f,%.1f,%.1f,%.1f],\"pc\":%d,\"mm\":[%.0f,%.0f],\"sn\":%d",
+           "\"pa\":%d,\"pn\":%d,\"pi\":%d,\"d\":[%.1f,%.1f,%.1f,%.1f],\"pc\":%d,\"mm\":[%.0f,%.0f,%.0f],\"sn\":%d",
            BATT_PIN >= 0 ? battVolts : -1.0f, BATT_WARN_V, BATT_LOW_V,
            (int)matchState, autoLeft, (unsigned long)(autoDurationMs / 1000), autoEnabled, estopped, safetyLock, fieldOriented,
            (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getHeapSize(), staRssi, deadlineMiss,
@@ -1923,7 +1932,7 @@ void dsTick() {
            rpm[0], rpm[1], rpm[2], rpm[3], motorPower[0], motorPower[1], motorPower[2], motorPower[3],
            pathActive, pathN, (pathMode && matchState == ST_AUTO) ? pathIdx : -1,
            counts[0] * CM_PER_COUNT, counts[1] * CM_PER_COUNT, counts[2] * CM_PER_COUNT, counts[3] * CM_PER_COUNT,
-           pcaOk ? 1 : 0, mechPct[0], mechPct[1], SENSOR_PIN < 0 ? -1 : (sensorState ? 1 : 0));
+           pcaOk ? 1 : 0, mechPct[0], mechPct[1], mechPct[2], SENSOR_PIN < 0 ? -1 : (sensorState ? 1 : 0));
   portENTER_CRITICAL(&dsMux);
   memcpy(statusCore, core, sizeof(core));
   if (dirty) { memcpy(telJson, telEsc, sizeof(telEsc)); telJsonSeq = seq; }
@@ -1932,7 +1941,7 @@ void dsTick() {
 
 // ================= SERİ KOMUTLAR (test) =================
 void printHelp() {
-  Serial.println("Komutlar: p <fl> <fr> <rl> <rr> | d <ileri> <sol> <don> | m <motor 1-2> <-100..100> | n <motor 1-2> <notr us> | a (otonom test) | s | z | r | e");
+  Serial.println("Komutlar: p <fl> <fr> <rl> <rr> | d <ileri> <sol> <don> | m <motor 1-3> <-100..100> | n <motor 1-3> <notr us> | a (otonom test) | s | z | r | e");
 }
 
 void handleSerial() {
@@ -1970,21 +1979,21 @@ void handleSerial() {
       } else Serial.println("Kullanim: d <ileri> <sol> <don>");
       break;
     }
-    case 'm': {   // mekanizma motoru testi: m <motor 1-2> <-100..100 %, 0 = dur>
+    case 'm': {   // mekanizma motoru testi: m <motor 1-3> <-100..100 %, 0 = dur>
       int mi, pc;
       if (sscanf(arg, "%d %d", &mi, &pc) == 2 && mi >= 1 && mi <= MECH_N) {
         if (matchState == ST_AUTO) { Serial.println(">> Otonom calisiyor - once durdurun"); break; }
         mechMotor(mi - 1, pc);
         Serial.printf(">> Motor %d (PCA kanal %d): %%%d%s\n", mi, MECH_CH[mi - 1], pc, pcaOk ? "" : "  (PCA9685 YOK!)");
-      } else Serial.println("Kullanim: m <motor 1-2> <-100..100>");
+      } else Serial.println("Kullanim: m <motor 1-3> <-100..100>");
       break;
     }
-    case 'n': {   // mekanizma motoru nötr darbe ayarı: n <motor 1-2> <1400-1600 µs>
+    case 'n': {   // mekanizma motoru nötr darbe ayarı: n <motor 1-3> <1400-1600 µs>
       int mi, us;
       if (sscanf(arg, "%d %d", &mi, &us) == 2 && mi >= 1 && mi <= MECH_N && us >= 1400 && us <= 1600) {
         MECH_STOP_US[mi - 1] = us; mechMotor(mi - 1, 0);
         Serial.printf(">> Motor %d notr darbe = %d us (bostayken donmeyen degeri koda MECH_STOP_US olarak yazin)\n", mi, us);
-      } else Serial.println("Kullanim: n <motor 1-2> <1400-1600>");
+      } else Serial.println("Kullanim: n <motor 1-3> <1400-1600>");
       break;
     }
     case 'a':   // Driver Station olmadan otonom testi (30 sn, sonra teleop'ta bekler)
