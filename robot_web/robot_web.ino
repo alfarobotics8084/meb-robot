@@ -248,6 +248,23 @@ void mechMotor(int i, float pct) {
 }
 void mechAllStop() { for (int i = 0; i < MECH_N; i++) mechMotor(i, 0); }
 
+// ---- Servo (PCA9685 kanal 13) ----
+// Standart RC servo: 0..180° = SERVO_MIN_US..SERVO_MAX_US darbe. Komut gelene kadar sinyal verilmez (servo yerinde serbest kalır).
+// Kullanım:  servoSet(90);  // ortaya   servoOff();  // sinyali kes
+// Kol: X / Y basılıyken açı artar / azalır. Panel kaydırıcısı ve Seri Monitör "v <0-180>" ile de denenir.
+const int   SERVO_CH        = 13;
+const float SERVO_MIN_US    = 600;     // 0° darbesi: servo sonda zorlanıyorsa daraltın (örn. 700)
+const float SERVO_MAX_US    = 2400;    // 180° darbesi (örn. 2300)
+const float SERVO_HOME_DEG  = 90;      // ilk komutta (X/Y) başlangıç açısı
+const float SERVO_SPEED_DPS = 180;     // X/Y ile dönüş hızı (derece/saniye)
+float servoDeg = -1;                   // son komut (°), -1 = sinyal yok
+void servoSet(float deg) {
+  deg = constrain(deg, 0.0f, 180.0f);
+  servoDeg = deg;
+  pcaPulse(SERVO_CH, SERVO_MIN_US + deg / 180.0f * (SERVO_MAX_US - SERVO_MIN_US));
+}
+void servoOff() { servoDeg = -1; pcaPulse(SERVO_CH, 0); }
+
 void pcaBegin() {
   Wire.beginTransmission(PCA_ADDR);
   pcaOk = Wire.endTransmission() == 0;
@@ -259,7 +276,7 @@ void pcaBegin() {
   delay(5);
   pcaWrite1(0x00, 0xA0);   // yeniden başlat
   for (int i = 0; i < 16; i++) pcaPulse(i, 0);
-  mechAllStop();           // sürücüler nötr sinyal görsün
+  mechAllStop();           // sürücüler nötr sinyal görsün (servo kanalı kapalı kalır)
   tlog("PCA9685 hazır (0x%02X), %d mekanizma motoru", PCA_ADDR, MECH_N);
 }
 
@@ -1327,6 +1344,15 @@ void teleopLoop() {
   static const int MECH_REV_BTN[MECH_N] = {BTN_LT, BTN_RT, BTN_B};
   static float mechPrev[MECH_N] = {0, 0, 0};
   static bool  mechWasFwd[MECH_N] = {false, false, false};   // son hareket ileri miydi (fren için)
+  // Servo (kanal 13): X = açı artar, Y = azalır (basılıyken)
+  {
+    static uint32_t svLastMs = 0;
+    uint32_t nowMs = millis();
+    float dt = constrain((nowMs - svLastMs) / 1000.0f, 0.0f, 0.05f);   // gerçek geçen süre: hız döngü hızından bağımsız, düzgün
+    svLastMs = nowMs;
+    int dir = (js.btn(BTN_X) ? 1 : 0) - (js.btn(BTN_Y) ? 1 : 0);
+    if (dir != 0) servoSet((servoDeg < 0 ? SERVO_HOME_DEG : servoDeg) + dir * SERVO_SPEED_DPS * dt);
+  }
   for (int i = 0; i < MECH_N; i++) {
     float m = (js.btn(MECH_FWD_BTN[i]) ? MECH_SPEED_PCT : 0.0f) - (js.btn(MECH_REV_BTN[i]) ? MECH_SPEED_PCT : 0.0f);
     if (m > 0) mechWasFwd[i] = true; else if (m < 0) mechWasFwd[i] = false;
@@ -1492,7 +1518,7 @@ PendingCmd cmdQueue[8];
 int cmdHead = 0, cmdTail = 0;
 
 // loop'un hazırladığı durum (dsMux ile korunur)
-char statusCore[720] ="\"st\":0";
+char statusCore[768] ="\"st\":0";
 char telJson[TEL_SIZE * 2 + 8] = "\"\"";
 uint32_t telJsonSeq = 0;
 
@@ -1849,6 +1875,7 @@ void dsTick() {
     else if (!strcmp(c.name, "chan")) applyChannel(c.a);
     else if (estopped) tlog("ACİL DURDURULDU - yeniden başlatma gerekli");
     else if (!strcmp(c.name, "mech")) { if (matchState != ST_AUTO) mechMotor(c.a, c.b); }   // Panel motor testi: a = motor 0..2, b = -100..100 % (otonomda kapalı)
+    else if (!strcmp(c.name, "servo")) { if (matchState != ST_AUTO) { if (c.a < 0) servoOff(); else servoSet(c.a); } }   // Panel servo: a = açı 0..180 (<0 = sinyal kes)
     else if (!strcmp(c.name, "init")) { if (matchState == ST_STANDBY || matchState == ST_STOPPED) dsInit(); }
     else if (!strcmp(c.name, "start")) {
       if (matchState == ST_INIT) {
@@ -1923,7 +1950,7 @@ void dsTick() {
            "\"heap\":%lu,\"heapT\":%lu,\"rssi\":%d,\"dm\":%d,\"ja\":%lu,\"cl\":%d,\"ld\":%d,"
            "\"x\":%.1f,\"y\":%.1f,\"h\":%.1f,\"bno\":%d,"
            "\"rpm\":[%.0f,%.0f,%.0f,%.0f],\"p\":[%.0f,%.0f,%.0f,%.0f],"
-           "\"pa\":%d,\"pn\":%d,\"pi\":%d,\"d\":[%.1f,%.1f,%.1f,%.1f],\"pc\":%d,\"mm\":[%.0f,%.0f,%.0f],\"sn\":%d",
+           "\"pa\":%d,\"pn\":%d,\"pi\":%d,\"d\":[%.1f,%.1f,%.1f,%.1f],\"pc\":%d,\"mm\":[%.0f,%.0f,%.0f],\"sv\":%.0f,\"sn\":%d",
            BATT_PIN >= 0 ? battVolts : -1.0f, BATT_WARN_V, BATT_LOW_V,
            (int)matchState, autoLeft, (unsigned long)(autoDurationMs / 1000), autoEnabled, estopped, safetyLock, fieldOriented,
            (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getHeapSize(), staRssi, deadlineMiss,
@@ -1932,7 +1959,7 @@ void dsTick() {
            rpm[0], rpm[1], rpm[2], rpm[3], motorPower[0], motorPower[1], motorPower[2], motorPower[3],
            pathActive, pathN, (pathMode && matchState == ST_AUTO) ? pathIdx : -1,
            counts[0] * CM_PER_COUNT, counts[1] * CM_PER_COUNT, counts[2] * CM_PER_COUNT, counts[3] * CM_PER_COUNT,
-           pcaOk ? 1 : 0, mechPct[0], mechPct[1], mechPct[2], SENSOR_PIN < 0 ? -1 : (sensorState ? 1 : 0));
+           pcaOk ? 1 : 0, mechPct[0], mechPct[1], mechPct[2], servoDeg, SENSOR_PIN < 0 ? -1 : (sensorState ? 1 : 0));
   portENTER_CRITICAL(&dsMux);
   memcpy(statusCore, core, sizeof(core));
   if (dirty) { memcpy(telJson, telEsc, sizeof(telEsc)); telJsonSeq = seq; }
@@ -1941,7 +1968,7 @@ void dsTick() {
 
 // ================= SERİ KOMUTLAR (test) =================
 void printHelp() {
-  Serial.println("Komutlar: p <fl> <fr> <rl> <rr> | d <ileri> <sol> <don> | m <motor 1-3> <-100..100> | n <motor 1-3> <notr us> | a (otonom test) | s | z | r | e");
+  Serial.println("Komutlar: p <fl> <fr> <rl> <rr> | d <ileri> <sol> <don> | m <motor 1-3> <-100..100> | n <motor 1-3> <notr us> | v <servo 0-180> | a (otonom test) | s | z | r | e");
 }
 
 void handleSerial() {
@@ -1986,6 +2013,15 @@ void handleSerial() {
         mechMotor(mi - 1, pc);
         Serial.printf(">> Motor %d (PCA kanal %d): %%%d%s\n", mi, MECH_CH[mi - 1], pc, pcaOk ? "" : "  (PCA9685 YOK!)");
       } else Serial.println("Kullanim: m <motor 1-3> <-100..100>");
+      break;
+    }
+    case 'v': {   // servo testi: v <0-180 derece>  (negatif = sinyal kes)
+      int dg;
+      if (sscanf(arg, "%d", &dg) == 1) {
+        if (matchState == ST_AUTO) { Serial.println(">> Otonom calisiyor - once durdurun"); break; }
+        if (dg < 0) servoOff(); else servoSet(dg);
+        Serial.printf(">> Servo (PCA kanal %d): %d derece%s\n", SERVO_CH, dg, pcaOk ? "" : "  (PCA9685 YOK!)");
+      } else Serial.println("Kullanim: v <0-180>");
       break;
     }
     case 'n': {   // mekanizma motoru nötr darbe ayarı: n <motor 1-3> <1400-1600 µs>

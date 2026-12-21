@@ -143,8 +143,9 @@ td:last-child{font-family:ui-monospace,Consolas,monospace}
   <div class="card" id="mechCard">
     <h2>Mekanizma Motorları (PCA9685)</h2>
     <div id="svRows"></div>
+    <div class="row"><label for="svo">Servo <span style="color:var(--dim);font-size:12px">(kanal 13)</span></label><input type="range" id="svo" min="0" max="180" value="90" style="flex:1;margin:0 8px"><b id="svov" style="min-width:44px;text-align:right">-</b></div>
     <div class="row"><button id="svOff">Hepsini durdur</button><span id="svSt" class="hint" style="margin:0"></span></div>
-    <div class="hint">Kolla sürüşte (teleop): Motor 1 (kanal 1) LB ileri / LT geri; Motor 2 (kanal 15) RB ileri / RT geri; Motor 3 (kanal 14) A ileri / B geri çalışır. Bırakınca durur. Kaydırıcı bırakılınca motor durur (otonomda kapalı). Yön ters ise kodda MECH_DIR, boştayken dönüyorsa MECH_STOP_US ayarlanır.</div>
+    <div class="hint">Kolla sürüşte (teleop): Motor 1 (kanal 1) LB ileri / LT geri; Motor 2 (kanal 15) RB ileri / RT geri; Motor 3 (kanal 14) A ileri / B geri; Servo (kanal 13) X ile açı artar, Y ile azalır. Bırakınca durur. Kaydırıcı bırakılınca motor durur (otonomda kapalı). Yön ters ise kodda MECH_DIR, boştayken dönüyorsa MECH_STOP_US ayarlanır.</div>
   </div>
   <div class="card wide">
     <h2>Telemetri</h2>
@@ -174,6 +175,7 @@ td:last-child{font-family:ui-monospace,Consolas,monospace}
       <tr><td>LB / LT (basılı)</td><td>Motor 1 (kanal 1) ileri / geri</td></tr>
       <tr><td>RB / RT (basılı)</td><td>Motor 2 (kanal 15) ileri / geri</td></tr>
       <tr><td>A / B (basılı)</td><td>Motor 3 (kanal 14) ileri / geri</td></tr>
+      <tr><td>X / Y (basılı)</td><td>Servo (kanal 13) açı artır / azalt</td></tr>
       <tr><td>Back</td><td>Saha-yönlü sürüş aç / kapat</td></tr>
       <tr><td>Start</td><td>Açıyı sıfırla (robotun baktığı yön 0° olur)</td></tr>
     </table>
@@ -341,7 +343,7 @@ function render(){const d=S;
  if(bOn)battUI(d,bv,bOk);
  const r=[['X',d.x.toFixed(1)+' cm'],['Y',d.y.toFixed(1)+' cm'],['Açı',d.h.toFixed(1)+'°'],['BNO055',d.bno?'Tamam':'Yok'],
   ['Akü',bOn?(bOk?bv.toFixed(2)+' V':'Bağlı değil'):'Kapalı'],['Saha-yönlü sürüş',d.fo?'AÇIK':'KAPALI'],['Güvenlik kilidi',d.lk?'KİLİTLİ':'Açık'],['Şişe sensörü',d.sn===undefined||d.sn<0?'Kapalı':(d.sn?'ŞİŞE VAR':'boş')],
-  ['Motor kartı (PCA9685)',d.pc===undefined?'-':(d.pc?'Bulundu':'YOK')]].concat((d.mm||[]).map((v,i)=>['Motor '+(i+1),'%'+Math.round(v)])).concat(['FL','FR','RL','RR'].map((n,i)=>[n,`${d.d?d.d[i].toFixed(1)+' cm · ':''}${Math.round(d.rpm[i])} rpm · %${Math.round(d.p[i])}`]));
+  ['Motor kartı (PCA9685)',d.pc===undefined?'-':(d.pc?'Bulundu':'YOK')]].concat((d.mm||[]).map((v,i)=>['Motor '+(i+1),'%'+Math.round(v)])).concat(d.sv===undefined?[]:[['Servo (kanal 13)',d.sv<0?'sinyal yok':Math.round(d.sv)+'°']]).concat(['FL','FR','RL','RR'].map((n,i)=>[n,`${d.d?d.d[i].toFixed(1)+' cm · ':''}${Math.round(d.rpm[i])} rpm · %${Math.round(d.p[i])}`]));
  $('robotTbl').innerHTML=r.map(x=>`<tr><td>${x[0]}</td><td>${x[1]}</td></tr>`).join('');
  $('nRssi').textContent=d.rssi?d.rssi+' dBm':'-';$('nDm').textContent=d.dm?'EVET':'Yok';
  $('nJa').textContent=d.ja+' ms';$('nCl').textContent=d.cl;$('nLd').textContent=d.ld<0?'-':'neden '+d.ld;
@@ -434,6 +436,11 @@ MECH.forEach((m,i)=>{const el=$('sv'+i);
  el.onchange=send;
  el.onpointerup=el.ontouchend=()=>{el.value=0;send()}});   // bırakınca dur
 $('svOff').onclick=()=>MECH.forEach((m,i)=>{$('sv'+i).value=0;cmd('mech',i,0);$('svv'+i).textContent='0%'});
+// Servo: kaydırıcı 0..180°, bırakınca olduğu yerde kalır
+{const el=$('svo');let t=0;
+ const send=()=>{$('svov').textContent=el.value+'°';cmd('servo',+el.value);t=Date.now()};
+ el.oninput=()=>{$('svov').textContent=el.value+'°';if(Date.now()-t>80)send()};
+ el.onchange=send}
 setInterval(()=>{if(S&&S.pc!==undefined)$('svSt').textContent=S.pc?'PCA9685 bağlı':'PCA9685 bulunamadı - SDA/SCL, besleme kontrol edin'},500);
 
 // PID ayarları
