@@ -8,11 +8,13 @@
  * 2) Bilgisayarı/telefonu bu ağa bağlayın, Chrome veya Edge ile  http://192.168.4.1  açın
  * 3) Xbox kolunu KABLOYLA bilgisayara (veya OTG ile telefona) takın, kolda bir tuşa basın
  *    -> Joystick sekmesinde "Connected" görünür. Kolu tarayıcı okur ve robota WiFi ile gönderir.
- * 4) Dashboard: Init -> Start (önce otonom, süre dolunca teleop) -> Stop
+ * 4) Dashboard: Init -> Start (otonom açıksa otonom, süre dolunca robot durur) -> Stop
+ *    Teleop için: Otonom anahtarını kapatın, Init -> Start
  *    EMERGENCY STOP: robot yeniden başlatılana kadar kilitli kalır (Reboot Robot düğmesi).
  *
  * Aynı anda tek cihaz kontrol eder (ilk açan). Sahip 5 sn sessiz kalırsa yer boşalır.
- * Kol verisi 500 ms gelmezse kol değerleri sıfırlanır; Driver Station 10 sn sessizse robot Stop'a geçer.
+ * Bağlantı 400 ms kesilirse bütün motorlar durur (otonom iptal olur, teleop bağlantı dönünce sürer);
+ * Driver Station 10 sn sessizse robot Stop'a geçer. Otonom süresi (en fazla 30 sn) dolunca robot durur.
  *
  * TELEOP KOL TUŞLARI (teleopLoop içinde, değiştirebilirsiniz)
  *   Sol çubuk: ileri/geri + yana kayma   Sağ çubuk X: dönme
@@ -38,9 +40,9 @@
  * PIN TABLOSU
  *   Motor   PWM   ENC_A  ENC_B
  *   FL      32    27     26
- *   FR      23    17     16
+ *   FR       4    17     16
  *   RL      13    25     33
- *   RR       4    18     19
+ *   RR      23    18     19
  *   NOT: GPIO12 ve GPIO2'ye sürücü BAĞLAMAYIN (yükleme hatası). 15 açılışta sinyal verir.
  *   BNO055  VIN 3.3V, GND, SDA 21, SCL 22  (adres 0x28/0x29 otomatik bulunur)
  *   ESTOP_PIN (GPIO14) - GND arası buton: basınca motorlar durur + KİLİT 
@@ -74,12 +76,16 @@
 const int NUM_MOTORS = 4;
 const char *MOTOR_NAME[NUM_MOTORS] = {"FL", "FR", "RL", "RR"};
 
-const int PIN_PWM[NUM_MOTORS]   = {32, 23, 13, 4};
+const int PIN_PWM[NUM_MOTORS]   = {32, 4, 13, 23};
 const int PIN_ENC_A[NUM_MOTORS] = {27, 17, 25, 18};
 const int PIN_ENC_B[NUM_MOTORS] = {26, 16, 33, 19};
 
 const bool INVERT_MOTOR[NUM_MOTORS]   = {false, true, false, true};
 const bool INVERT_ENCODER[NUM_MOTORS] = {false, true, false, false};   // RR: kablo yeniden takılınca yönü değişti
+
+// RR (arka sağ) enkoderi kopabiliyor: okunmazsa robot KİLİTLENMEZ, RR'nin yolu diğer üç tekerden hesaplanır.
+// Mekanum bağıntısı: FL + FR = RL + RR  ->  RR = FL + FR - RL
+const int RR = 3;
 
 // Teker başına bir turdaki enkoder sayımı. 740 rpm motor: 5 tur testinde ölçüldü (4 teker ort. 148.8 cm, 244.3 iken).
 // Hassaslaştırmak için: robot takozdayken Hazırla, her tekeri tam 5 tur çevirin, okunan cm'yi R yapın:
@@ -96,10 +102,12 @@ const float ODOM_STRAFE_SCALE = 1.00f;
 const bool DRIVE_MECANUM = true;
 
 // ================= WIFI / DRIVER STATION =================
-const char *WIFI_SSID = "MEB-ROBOT";
+const char *WIFI_SSID = "202502-ROBOT";   // takım numarasıyla başlamalı
 const char *WIFI_PASS = "robot1234";      // en az 8 karakter - DEĞİŞTİRİN
 const int   WIFI_CHANNEL = 6;             // 1..13 (Logs sekmesinden kod yüklemeden değiştirilebilir)
-const uint32_t JOY_TIMEOUT_MS   = 500;    // kol verisi gelmezse değerler sıfırlanır
+const uint32_t JOY_TIMEOUT_MS   = 400;    // kol verisi gelmezse değerler sıfırlanır
+const uint32_t LINK_TIMEOUT_MS  = 400;    // bağlantı bu kadar kesilirse tüm motorlar durur (kural: en geç 500 ms)
+const int      AUTO_MAX_S       = 30;     // otonom en fazla bu kadar sürer, sonunda robot durur
 const uint32_t OWNER_TIMEOUT_MS = 5000;   // sahip cihaz bu kadar sessizse başka cihaz alabilir
 const uint32_t DS_SILENT_STOP_MS = 10000; // Driver Station bu kadar sessizse robot Stop
 const uint32_t DEADLINE_MS      = 2000;   // loop turu bunu geçerse "Deadline Miss"
@@ -206,16 +214,19 @@ const int MECH_N = 3;
 const char *MECH_NAME[MECH_N] = {"Motor 1", "Motor 2", "Motor 3"};
 const int   MECH_CH[MECH_N]  = {1, 15, 14};   // PCA9685 kanalı (Motor 1 = kanal 1, Motor 2 = kanal 15, Motor 3 = kanal 14)
 const float MECH_DIR[MECH_N] = {1, 1, 1};        // yön ters ise -1 yapın
-// Nötr darbe: motor boştayken dönüyorsa 1480-1520 arasında ayarlayın.
+// Nötr darbe: motor boştayken dönüyorsa 1480-1560 arasında ayarlayın (Motor 3'te 1550 denenip bulundu).
 // Seri Monitör'den "n <motor 1-3> <µs>" ile canlı denenir; bulduğunuz değeri buraya yazın.
-float MECH_STOP_US[MECH_N] = {1520, 1520, 1520};
-const float MECH_SPEED_PCT = 100;             // kol tuşuyla çalışırken güç (%)
+float MECH_STOP_US[MECH_N] = {1520, 1520, 1550};
+const float MECH_SPEED_PCT[MECH_N] = {100, 100, 30};   // kol tuşuyla çalışırken güç (%), motor başına
 // Fren / tutma gücü (%): ileri tuşu bırakılınca motor bu güçle ileri yönde tutar, yük geri kaymaz.
-// 0 = kapalı (motor durur). Motor 3 için başlangıç %15; kayıyorsa artırın, ısınıyor/zorlanıyorsa azaltın.
+// 0 = kapalı (motor durur). Motor 3'te yük geri kayıyorsa küçük bir değer verin (örn. 5) ve artırarak deneyin;
+// değer yükü tutmaya yetenden büyükse motor tuş bırakılınca dönmeye devam eder.
 // Tutma, Stop / Acil durdur / bağlantı kopması / geri tuşu ile kalkar.
-const float MECH_HOLD_PCT[MECH_N] = {0, 0, 15};
+const float MECH_HOLD_PCT[MECH_N] = {0, 0, 0};
 float mechPct[MECH_N] = {0, 0, 0};               // son komut (%)
 bool pcaOk = false;
+float mechPrev[MECH_N] = {0, 0, 0};              // teleop'ta tuşlardan gönderilen son komut
+bool  mechWasFwd[MECH_N] = {false, false, false};  // son tuş hareketi ileri miydi (fren için)
 
 bool pcaWrite(uint8_t reg, const uint8_t *d, uint8_t n) {
   Wire.beginTransmission(PCA_ADDR);
@@ -246,7 +257,9 @@ void mechMotor(int i, float pct) {
   mechPct[i] = pct;
   pcaPulse(MECH_CH[i], MECH_STOP_US[i] + pct * MECH_DIR[i] * 5.0f);
 }
-void mechAllStop() { for (int i = 0; i < MECH_N; i++) mechMotor(i, 0); }
+void mechAllStop() {   // tutma gücü dahil her şeyi keser
+  for (int i = 0; i < MECH_N; i++) { mechPrev[i] = 0; mechWasFwd[i] = false; mechMotor(i, 0); }
+}
 
 // ---- Servo (PCA9685 kanal 13) ----
 // Standart RC servo: 0..180° = SERVO_MIN_US..SERVO_MAX_US darbe. Komut gelene kadar sinyal verilmez (servo yerinde serbest kalır).
@@ -622,7 +635,22 @@ void odometryStep() {
     int32_t dc = counts[i] - prevCounts[i];
     prevCounts[i] = counts[i];
     d[i] = dc * CM_PER_COUNT;
-    float r = dc / COUNTS_PER_REV / dt * 60.0f;
+  }
+  // RR okuması diğer tekerlerle uyuşmuyorsa (kablo koptu) hesaplanan değeri kullan
+  float rrExp = d[0] + d[1] - d[2];
+  static int rrBad = 0;
+  static uint32_t rrLogMs = 0;
+  if (fabsf(d[RR] - rrExp) > max(0.4f, 0.6f * fabsf(rrExp))) {
+    d[RR] = rrExp;
+    if (++rrBad >= 10 && millis() - rrLogMs > 5000) {
+      rrLogMs = millis();
+      tlog("RR enkoderi okunmuyor - diğer tekerlerden hesaplanıyor");
+    }
+  } else {
+    rrBad = 0;
+  }
+  for (int i = 0; i < NUM_MOTORS; i++) {
+    float r = d[i] / CM_PER_COUNT / COUNTS_PER_REV / dt * 60.0f;
     rpm[i] = 0.7f * rpm[i] + 0.3f * r;
   }
   float dFwd  = ODOM_FWD_SCALE * (d[0] + d[1] + d[2] + d[3]) / 4.0f;
@@ -676,6 +704,7 @@ bool anyMotorOn() {
 
 void lockout(const char *reason) {
   stopAll();
+  mechAllStop();   // acil durdurma butonu / takılma: mekanizma motorları da durur
   if (!safetyLock) tlog("GÜVENLİK: %s - motorlar durdu, KİLİTLİ", reason);
   safetyLock = true;
 }
@@ -697,6 +726,7 @@ void safetyCheck() {
     return;
   }
   for (int i = 0; i < NUM_MOTORS; i++) {
+    if (i == RR) continue;   // RR enkoderi kopsa da kilitleme
     if (fabsf(motorPower[i]) >= STALL_MIN_POWER && fabsf(rpm[i]) < STALL_MAX_RPM) {
       stallTime[i] += dt;
       if (stallTime[i] >= STALL_MS) {
@@ -1342,8 +1372,6 @@ void teleopLoop() {
   //   Motor 3 (kanal 14): A = ileri, B = geri
   static const int MECH_FWD_BTN[MECH_N] = {BTN_LB, BTN_RB, BTN_A};
   static const int MECH_REV_BTN[MECH_N] = {BTN_LT, BTN_RT, BTN_B};
-  static float mechPrev[MECH_N] = {0, 0, 0};
-  static bool  mechWasFwd[MECH_N] = {false, false, false};   // son hareket ileri miydi (fren için)
   // Servo (kanal 13): X = açı artar, Y = azalır (basılıyken)
   {
     static uint32_t svLastMs = 0;
@@ -1354,7 +1382,7 @@ void teleopLoop() {
     if (dir != 0) servoSet((servoDeg < 0 ? SERVO_HOME_DEG : servoDeg) + dir * SERVO_SPEED_DPS * dt);
   }
   for (int i = 0; i < MECH_N; i++) {
-    float m = (js.btn(MECH_FWD_BTN[i]) ? MECH_SPEED_PCT : 0.0f) - (js.btn(MECH_REV_BTN[i]) ? MECH_SPEED_PCT : 0.0f);
+    float m = (js.btn(MECH_FWD_BTN[i]) ? MECH_SPEED_PCT[i] : 0.0f) - (js.btn(MECH_REV_BTN[i]) ? MECH_SPEED_PCT[i] : 0.0f);
     if (m > 0) mechWasFwd[i] = true; else if (m < 0) mechWasFwd[i] = false;
     // Fren modu: tuş bırakılınca ileri yönde küçük tutma gücü uygula (geri kaymayı engeller)
     float cmd = (m == 0 && mechWasFwd[i]) ? MECH_HOLD_PCT[i] : m;
@@ -1391,6 +1419,9 @@ bool autoEnabled = true;
 uint32_t autoDurationMs = 30000;
 uint32_t autoStartMs = 0;
 bool deadlineMiss = false;
+bool linkGuard = true;    // false: maç seri porttan başlatıldı, bağlantı şartı aranmaz
+bool linkLost = false;
+uint32_t dsLastMs = 0;    // sahipten son mesaj
 
 void startTeleop() {
   matchState = ST_TELEOP;
@@ -1436,12 +1467,35 @@ void dsEstop() {
   tlog("ACİL DURDURULDU");
 }
 
+// Sürücü İstasyonu bağlantısı koptuysa motorları hemen durdur
+void linkCheck() {
+  portENTER_CRITICAL(&dsMux);
+  uint32_t last = dsLastMs;
+  uint32_t age = millis() - last;
+  portEXIT_CRITICAL(&dsMux);
+  bool lost = linkGuard && last != 0 && age >= LINK_TIMEOUT_MS;
+  static uint32_t lostFrom = 0;   // kesintiden önceki son mesaj
+  if (!lost && linkLost) tlog("Bağlantı geri geldi (%lu ms kesik kaldı)", (unsigned long)(last - lostFrom));
+  if (lost && !linkLost) {
+    lostFrom = last;
+    stopAll();
+    mechAllStop();
+    tlog("Bağlantı koptu (%lu ms) - motorlar durdu", (unsigned long)age);
+    if (matchState == ST_AUTO) dsStop("otonomda bağlantı koptu");
+  }
+  linkLost = lost;
+}
+
 void matchTick() {
   if (estopped) { stopAll(); return; }
+  linkCheck();
   if (matchState == ST_AUTO) {
     autoElapsedMs = millis() - autoStartMs;
-    if (!autoEnabled || autoElapsedMs >= autoDurationMs) {
+    if (autoElapsedMs >= autoDurationMs) {
+      dsStop("otonom süresi doldu");
+    } else if (!autoEnabled) {
       stopAll();
+      mechAllStop();
       startTeleop();
     } else if (!safetyLock) {
       autonomousLoop();
@@ -1449,7 +1503,7 @@ void matchTick() {
     lastCmdMs = millis();
   }
   if (matchState == ST_TELEOP) {
-    if (!safetyLock) teleopLoop();
+    if (!safetyLock && !linkLost) teleopLoop();
     lastCmdMs = millis();
   }
 }
@@ -1510,7 +1564,6 @@ void networkTick() {
 httpd_handle_t httpd = NULL;
 int ownerFd = -1;
 uint32_t ownerLastMs = 0;
-uint32_t dsLastMs = 0;          // sahipten son mesaj
 bool ownerChanged = false;
 
 struct PendingCmd { char name[12]; int a, b; };
@@ -1871,16 +1924,17 @@ void dsTick() {
     if (!have) break;
 
     if (!strcmp(c.name, "estop")) dsEstop();
-    else if (!strcmp(c.name, "reboot")) { tlog("Yeniden başlatılıyor..."); stopAll(); delay(200); ESP.restart(); }
+    else if (!strcmp(c.name, "reboot")) { tlog("Yeniden başlatılıyor..."); stopAll(); mechAllStop(); delay(200); ESP.restart(); }
     else if (!strcmp(c.name, "chan")) applyChannel(c.a);
     else if (estopped) tlog("ACİL DURDURULDU - yeniden başlatma gerekli");
-    else if (!strcmp(c.name, "mech")) { if (matchState != ST_AUTO) mechMotor(c.a, c.b); }   // Panel motor testi: a = motor 0..2, b = -100..100 % (otonomda kapalı)
+    else if (!strcmp(c.name, "mech")) { if (matchState != ST_AUTO && !safetyLock) mechMotor(c.a, c.b); }   // Panel motor testi: a = motor 0..2, b = -100..100 % (otonomda kapalı)
     else if (!strcmp(c.name, "servo")) { if (matchState != ST_AUTO) { if (c.a < 0) servoOff(); else servoSet(c.a); } }   // Panel servo: a = açı 0..180 (<0 = sinyal kes)
     else if (!strcmp(c.name, "init")) { if (matchState == ST_STANDBY || matchState == ST_STOPPED) dsInit(); }
     else if (!strcmp(c.name, "start")) {
       if (matchState == ST_INIT) {
-        autoDurationMs = (uint32_t)constrain(c.a, 1, 600) * 1000UL;
+        autoDurationMs = (uint32_t)constrain(c.a, 1, AUTO_MAX_S) * 1000UL;
         autoEnabled = c.b != 0;
+        linkGuard = true;
         dsStart();
       }
     }
@@ -2010,6 +2064,7 @@ void handleSerial() {
       int mi, pc;
       if (sscanf(arg, "%d %d", &mi, &pc) == 2 && mi >= 1 && mi <= MECH_N) {
         if (matchState == ST_AUTO) { Serial.println(">> Otonom calisiyor - once durdurun"); break; }
+        if (safetyLock) { Serial.println(">> KILIT aktif - once 's' yazin"); break; }
         mechMotor(mi - 1, pc);
         Serial.printf(">> Motor %d (PCA kanal %d): %%%d%s\n", mi, MECH_CH[mi - 1], pc, pcaOk ? "" : "  (PCA9685 YOK!)");
       } else Serial.println("Kullanim: m <motor 1-3> <-100..100>");
@@ -2032,11 +2087,11 @@ void handleSerial() {
       } else Serial.println("Kullanim: n <motor 1-3> <1400-1600>");
       break;
     }
-    case 'a':   // Driver Station olmadan otonom testi (30 sn, sonra teleop'ta bekler)
+    case 'a':   // Driver Station olmadan otonom testi (30 sn, sonra durur)
       if (estopped) { Serial.println(">> EMERGENCY STOP - reboot gerekli"); break; }
       if (matchState == ST_AUTO || matchState == ST_TELEOP) { Serial.println(">> Mac zaten calisiyor - 's' ile durdurun"); break; }
       dsInit();
-      if (matchState == ST_INIT) { autoDurationMs = 30000; autoEnabled = true; dsStart(); }
+      if (matchState == ST_INIT) { linkGuard = false; autoDurationMs = AUTO_MAX_S * 1000UL; autoEnabled = true; dsStart(); }
       break;
     case 's':
       if (matchState == ST_AUTO || matchState == ST_TELEOP) dsStop("Seri s");

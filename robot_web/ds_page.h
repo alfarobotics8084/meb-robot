@@ -114,7 +114,7 @@ td:last-child{font-family:ui-monospace,Consolas,monospace}
   <div class="card">
     <h2>Maç Kontrolü</h2>
     <button id="mainBtn">Hazırla</button>
-    <div class="row"><label for="dur">Otonom Süresi (sn)</label><input id="dur" type="number" min="1" max="600" value="30"></div>
+    <div class="row"><label for="dur">Otonom Süresi (sn)</label><input id="dur" type="number" min="1" max="30" value="30"></div>
     <div class="row"><span>Otonom</span><label class="sw"><input id="autoSw" type="checkbox" checked><span></span></label></div>
     <div class="row"><label for="autoSel">Otonom Rutini</label><select id="autoSel" style="max-width:200px"><option value="0">Kod rotası (AUTO_ROUTE)</option></select></div>
     <div class="cd" id="cd"><div class="row" style="margin:0"><span>Otonom Geri Sayım</span><b id="cdTxt">0.0 sn</b></div><div class="cdbar"><i id="cdBar"></i></div></div>
