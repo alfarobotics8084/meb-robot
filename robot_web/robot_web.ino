@@ -261,11 +261,13 @@ void mechAllStop() {   // tutma gücü dahil her şeyi keser
   for (int i = 0; i < MECH_N; i++) { mechPrev[i] = 0; mechWasFwd[i] = false; mechMotor(i, 0); }
 }
 
-// ---- Servo (PCA9685 kanal 13) ----
+// ---- İki servo birlikte (PCA9685 kanal 13 = sağ, kanal 12 = sol) ----
 // Standart RC servo: 0..180° = SERVO_MIN_US..SERVO_MAX_US darbe. Komut gelene kadar sinyal verilmez (servo yerinde serbest kalır).
 // Kullanım:  servoSet(90);  // ortaya   servoOff();  // sinyali kes
 // Kol: X / Y basılıyken açı artar / azalır. Panel kaydırıcısı ve Seri Monitör "v <0-180>" ile de denenir.
-const int   SERVO_CH        = 13;
+const int   SERVO_CH        = 13;      // sağ servo
+const int   SERVO2_CH       = 12;      // sol servo, sağdakiyle aynı anda
+const bool  SERVO2_MIRROR   = true;    // karşılıklı takılı: sol servo ters açı alır (180 - açı). Aynı açı için false
 const float SERVO_MIN_US    = 600;     // 0° darbesi: servo sonda zorlanıyorsa daraltın (örn. 700)
 const float SERVO_MAX_US    = 2400;    // 180° darbesi (örn. 2300)
 const float SERVO_HOME_DEG  = 90;      // ilk komutta (X/Y) başlangıç açısı
@@ -274,9 +276,11 @@ float servoDeg = -1;                   // son komut (°), -1 = sinyal yok
 void servoSet(float deg) {
   deg = constrain(deg, 0.0f, 180.0f);
   servoDeg = deg;
-  pcaPulse(SERVO_CH, SERVO_MIN_US + deg / 180.0f * (SERVO_MAX_US - SERVO_MIN_US));
+  float deg2 = SERVO2_MIRROR ? 180.0f - deg : deg;
+  pcaPulse(SERVO_CH,  SERVO_MIN_US + deg  / 180.0f * (SERVO_MAX_US - SERVO_MIN_US));
+  pcaPulse(SERVO2_CH, SERVO_MIN_US + deg2 / 180.0f * (SERVO_MAX_US - SERVO_MIN_US));
 }
-void servoOff() { servoDeg = -1; pcaPulse(SERVO_CH, 0); }
+void servoOff() { servoDeg = -1; pcaPulse(SERVO_CH, 0); pcaPulse(SERVO2_CH, 0); }
 
 void pcaBegin() {
   Wire.beginTransmission(PCA_ADDR);
@@ -1372,7 +1376,7 @@ void teleopLoop() {
   //   Motor 3 (kanal 14): A = ileri, B = geri
   static const int MECH_FWD_BTN[MECH_N] = {BTN_LB, BTN_RB, BTN_A};
   static const int MECH_REV_BTN[MECH_N] = {BTN_LT, BTN_RT, BTN_B};
-  // Servo (kanal 13): X = açı artar, Y = azalır (basılıyken)
+  // Servolar (kanal 13 + 12): X = açı artar, Y = azalır (basılıyken)
   {
     static uint32_t svLastMs = 0;
     uint32_t nowMs = millis();
@@ -2075,7 +2079,7 @@ void handleSerial() {
       if (sscanf(arg, "%d", &dg) == 1) {
         if (matchState == ST_AUTO) { Serial.println(">> Otonom calisiyor - once durdurun"); break; }
         if (dg < 0) servoOff(); else servoSet(dg);
-        Serial.printf(">> Servo (PCA kanal %d): %d derece%s\n", SERVO_CH, dg, pcaOk ? "" : "  (PCA9685 YOK!)");
+        Serial.printf(">> Servo (PCA kanal %d + %d): %d derece%s\n", SERVO_CH, SERVO2_CH, dg, pcaOk ? "" : "  (PCA9685 YOK!)");
       } else Serial.println("Kullanim: v <0-180>");
       break;
     }
