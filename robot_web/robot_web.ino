@@ -217,16 +217,16 @@ const float MECH_DIR[MECH_N] = {1, 1, 1};        // yön ters ise -1 yapın
 // Nötr darbe: motor boştayken dönüyorsa 1480-1560 arasında ayarlayın (Motor 3'te 1550 denenip bulundu).
 // Seri Monitör'den "n <motor 1-3> <µs>" ile canlı denenir; bulduğunuz değeri buraya yazın.
 float MECH_STOP_US[MECH_N] = {1520, 1520, 1550};
-const float MECH_SPEED_PCT[MECH_N] = {100, 100, 30};   // kol tuşuyla çalışırken güç (%), motor başına
-// Fren / tutma gücü (%): ileri tuşu bırakılınca motor bu güçle ileri yönde tutar, yük geri kaymaz.
+const float MECH_SPEED_PCT[MECH_N] = {100, 100, 38};   // kol tuşuyla çalışırken güç (%), motor başına
+// Fren / tutma gücü (%): yük kaldıran tuş bırakılınca motor bu güçle aynı yönde tutar, yük geri kaymaz.
 // 0 = kapalı (motor durur). Motor 3'te yük geri kayıyorsa küçük bir değer verin (örn. 5) ve artırarak deneyin;
 // değer yükü tutmaya yetenden büyükse motor tuş bırakılınca dönmeye devam eder.
-// Tutma, Stop / Acil durdur / bağlantı kopması / geri tuşu ile kalkar.
-const float MECH_HOLD_PCT[MECH_N] = {0, 0, 0};
+// İşaret yönü seçer: artı = ileri, eksi = geri. Tutma, Stop / Acil durdur / bağlantı kopması / ters yön tuşu ile kalkar.
+const float MECH_HOLD_PCT[MECH_N] = {0, 0, -5};   // eksi = geri (B) tuşundan sonra geri yönde tut
 float mechPct[MECH_N] = {0, 0, 0};               // son komut (%)
 bool pcaOk = false;
 float mechPrev[MECH_N] = {0, 0, 0};              // teleop'ta tuşlardan gönderilen son komut
-bool  mechWasFwd[MECH_N] = {false, false, false};  // son tuş hareketi ileri miydi (fren için)
+bool  mechWasFwd[MECH_N] = {false, false, false};  // son tuş hareketi tutma yönünde miydi (fren için)
 
 bool pcaWrite(uint8_t reg, const uint8_t *d, uint8_t n) {
   Wire.beginTransmission(PCA_ADDR);
@@ -273,8 +273,8 @@ void mechAllStop() {   // tutma gücü dahil her şeyi keser
 const int   SERVO_CH        = 13;      // sağ servo
 const int   SERVO2_CH       = 12;      // sol servo, sağdakiyle aynı anda
 const int   SEPET_YON       = -1;      // dönüş yönü: sepet yanlış yöne giderse 1 / -1 değiştirin, sonra "k" ile sıfırları yeniden ayarlayın
-int sepetDokDeg = 180;                 // <-- DÖKME AÇISI BURADAN (X ile gidilen)
-int servoSifir[2] = {180, 0};          // <-- SIFIR NOKTALARI BURADAN: {sağ, sol}. Kollar SÖKÜKKEN değiştirin
+int sepetDokDeg = 155;                 // <-- DÖKME AÇISI BURADAN (X ile gidilen)
+int servoSifir[2] = {161, 25};          // <-- SIFIR NOKTALARI BURADAN: {sağ, sol}. Kollar SÖKÜKKEN değiştirin
 const float SERVO_MIN_US    = 600;     // servonun 0° darbesi: servo sonda zorlanıyorsa daraltın (örn. 700)
 const float SERVO_MAX_US    = 2400;    // servonun 180° darbesi (örn. 2300)
 const float SERVO_SPEED_DPS = 180;     // X/Y ile dönüş hızı (derece/saniye)
@@ -1407,8 +1407,8 @@ void teleopLoop() {
   }
   for (int i = 0; i < MECH_N; i++) {
     float m = (js.btn(MECH_FWD_BTN[i]) ? MECH_SPEED_PCT[i] : 0.0f) - (js.btn(MECH_REV_BTN[i]) ? MECH_SPEED_PCT[i] : 0.0f);
-    if (m > 0) mechWasFwd[i] = true; else if (m < 0) mechWasFwd[i] = false;
-    // Fren modu: tuş bırakılınca ileri yönde küçük tutma gücü uygula (geri kaymayı engeller)
+    if (m != 0) mechWasFwd[i] = (m > 0) == (MECH_HOLD_PCT[i] > 0);
+    // Fren modu: tuş bırakılınca kaldırma yönünde küçük tutma gücü uygula (geri kaymayı engeller)
     float cmd = (m == 0 && mechWasFwd[i]) ? MECH_HOLD_PCT[i] : m;
     if (cmd != mechPrev[i]) { mechMotor(i, cmd); mechPrev[i] = cmd; }
   }
