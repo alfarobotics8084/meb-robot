@@ -222,7 +222,7 @@ const float MECH_SPEED_PCT[MECH_N] = {100, 100, 38};   // kol tuşuyla çalış�
 // 0 = kapalı (motor durur). Motor 3'te yük geri kayıyorsa küçük bir değer verin (örn. 5) ve artırarak deneyin;
 // değer yükü tutmaya yetenden büyükse motor tuş bırakılınca dönmeye devam eder.
 // İşaret yönü seçer: artı = ileri, eksi = geri. Tutma, Stop / Acil durdur / bağlantı kopması / ters yön tuşu ile kalkar.
-const float MECH_HOLD_PCT[MECH_N] = {0, 0, -5};   // eksi = geri (B) tuşundan sonra geri yönde tut
+const float MECH_HOLD_PCT[MECH_N] = {0, 0, -10};   // eksi = geri (B) tuşundan sonra geri yönde tut
 float mechPct[MECH_N] = {0, 0, 0};               // son komut (%)
 bool pcaOk = false;
 float mechPrev[MECH_N] = {0, 0, 0};              // teleop'ta tuşlardan gönderilen son komut
