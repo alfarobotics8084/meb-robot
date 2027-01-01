@@ -272,14 +272,12 @@ void mechAllStop() {   // tutma gücü dahil her şeyi keser
 // "k" ile yapılan değişiklik kart kapanınca silinir: kalıcı olması için aşağıdaki satırlara yazın.
 const int   SERVO_CH        = 13;      // sağ servo
 const int   SERVO2_CH       = 12;      // sol servo, sağdakiyle aynı anda
-const int   SEPET_YON       = -1;      // dönüş yönü: sepet yanlış yöne giderse 1 / -1 değiştirin, sonra "k" ile sıfırları yeniden ayarlayın
+const int   SEPET_YON       = 1;     // dönüş yönü: sepet yanlış yöne giderse 1 / -1 değiştirin, sonra "k" ile sıfırları yeniden ayarlayın
 int sepetDokDeg = 155;                 // <-- DÖKME AÇISI BURADAN (X ile gidilen)
-int servoSifir[2] = {161, 25};          // <-- SIFIR NOKTALARI BURADAN: {sağ, sol}. Kollar SÖKÜKKEN değiştirin
+int servoSifir[2] = {19, 155};        // <-- SIFIR NOKTALARI BURADAN: {sağ, sol}. Kollar SÖKÜKKEN değiştirin
 const float SERVO_MIN_US    = 600;     // servonun 0° darbesi: servo sonda zorlanıyorsa daraltın (örn. 700)
 const float SERVO_MAX_US    = 2400;    // servonun 180° darbesi (örn. 2300)
-const float SERVO_SPEED_DPS = 180;     // X/Y ile dönüş hızı (derece/saniye)
 float servoDeg = -1;                   // son sepet açısı (°), -1 = sinyal yok
-float sepetHedef = -1;                 // X/Y ile gidilen açı, -1 = hareket yok
 // Sıfır noktalarından itibaren iki servonun da gidebildiği en büyük sepet açısı
 float sepetMax() {
   float sag = SEPET_YON > 0 ? 180 - servoSifir[0] : servoSifir[0];
@@ -294,7 +292,7 @@ void servoSet(float deg) {
   pcaPulse(SERVO_CH,  SERVO_MIN_US + sag / 180.0f * (SERVO_MAX_US - SERVO_MIN_US));
   pcaPulse(SERVO2_CH, SERVO_MIN_US + sol / 180.0f * (SERVO_MAX_US - SERVO_MIN_US));
 }
-void servoOff() { servoDeg = sepetHedef = -1; pcaPulse(SERVO_CH, 0); pcaPulse(SERVO2_CH, 0); }
+void servoOff() { servoDeg = -1; pcaPulse(SERVO_CH, 0); pcaPulse(SERVO2_CH, 0); }
 
 void pcaBegin() {
   Wire.beginTransmission(PCA_ADDR);
@@ -1374,7 +1372,6 @@ void autonomousLoop() {
 // Teleop başlarken bir kez
 void teleopInit() {
   stopAll();
-  sepetHedef = -1;
 }
 
 // Teleop boyunca 50 Hz
@@ -1391,20 +1388,10 @@ void teleopLoop() {
   //   Motor 3 (kanal 14): A = ileri, B = geri
   static const int MECH_FWD_BTN[MECH_N] = {BTN_LB, BTN_RB, BTN_A};
   static const int MECH_REV_BTN[MECH_N] = {BTN_LT, BTN_RT, BTN_B};
-  // Top sepeti (kanal 13 + 12): X = geriye dön (topu dök), Y = sıfıra dön
-  {
-    static uint32_t svLastMs = 0;
-    uint32_t nowMs = millis();
-    float dt = constrain((nowMs - svLastMs) / 1000.0f, 0.0f, 0.05f);   // gerçek geçen süre: hız döngü hızından bağımsız, düzgün
-    svLastMs = nowMs;
-    if (js.pressed(BTN_X)) sepetHedef = min((float)sepetDokDeg, sepetMax());
-    if (js.pressed(BTN_Y)) sepetHedef = 0;
-    if (sepetHedef >= 0) {
-      if (servoDeg < 0) servoSet(sepetHedef);   // konum bilinmiyor (sinyal yoktu): doğrudan git
-      else servoSet(servoDeg + constrain(sepetHedef - servoDeg, -SERVO_SPEED_DPS * dt, SERVO_SPEED_DPS * dt));
-      if (servoDeg == sepetHedef) sepetHedef = -1;
-    }
-  }
+  // Top sepeti (kanal 13 + 12): X = geriye dön (topu dök), Y = sıfıra dön.
+  // Hedef açı tek seferde gönderilir: adım adım döndürmek servoları titretiyordu.
+  if (js.pressed(BTN_X)) servoSet(sepetDokDeg);
+  if (js.pressed(BTN_Y)) servoSet(0);
   for (int i = 0; i < MECH_N; i++) {
     float m = (js.btn(MECH_FWD_BTN[i]) ? MECH_SPEED_PCT[i] : 0.0f) - (js.btn(MECH_REV_BTN[i]) ? MECH_SPEED_PCT[i] : 0.0f);
     if (m != 0) mechWasFwd[i] = (m > 0) == (MECH_HOLD_PCT[i] > 0);
@@ -1457,7 +1444,6 @@ void dsInit() {
   deadlineMiss = false;
   if (!unlockSafety()) return;
   robotInit();
-  sepetHedef = -1;
   servoSet(0);   // sepet maç başı konumuna
   matchState = ST_INIT;
   tlog("Hazırlandı - sistemler hazır");
@@ -1954,7 +1940,7 @@ void dsTick() {
     else if (!strcmp(c.name, "chan")) applyChannel(c.a);
     else if (estopped) tlog("ACİL DURDURULDU - yeniden başlatma gerekli");
     else if (!strcmp(c.name, "mech")) { if (matchState != ST_AUTO && !safetyLock) mechMotor(c.a, c.b); }   // Panel motor testi: a = motor 0..2, b = -100..100 % (otonomda kapalı)
-    else if (!strcmp(c.name, "servo")) { if (matchState != ST_AUTO) { sepetHedef = -1; if (c.a < 0) servoOff(); else servoSet(c.a); } }   // Panel servo: a = sepet açısı 0..180 (<0 = sinyal kes)
+    else if (!strcmp(c.name, "servo")) { if (matchState != ST_AUTO) { if (c.a < 0) servoOff(); else servoSet(c.a); } }   // Panel servo: a = sepet açısı 0..180 (<0 = sinyal kes)
     else if (!strcmp(c.name, "init")) { if (matchState == ST_STANDBY || matchState == ST_STOPPED) dsInit(); }
     else if (!strcmp(c.name, "start")) {
       if (matchState == ST_INIT) {
@@ -2100,7 +2086,6 @@ void handleSerial() {
       int dg;
       if (sscanf(arg, "%d", &dg) == 1) {
         if (matchState == ST_AUTO) { Serial.println(">> Otonom calisiyor - once durdurun"); break; }
-        sepetHedef = -1;
         if (dg < 0) servoOff(); else servoSet(dg);
         Serial.printf(">> Servo (PCA kanal %d + %d): %d derece%s\n", SERVO_CH, SERVO2_CH, dg, pcaOk ? "" : "  (PCA9685 YOK!)");
       } else Serial.println("Kullanim: v <0-180>");
@@ -2116,7 +2101,6 @@ void handleSerial() {
       } else if (n == 2 && i >= 0 && dg >= 0 && dg <= 180) {
         if (matchState == ST_AUTO) { Serial.println(">> Otonom calisiyor - once durdurun"); break; }
         servoSifir[i] = dg;
-        sepetHedef = -1;
         servoSet(0);
       } else if (n > 0) { Serial.println("Kullanim: k  |  k sag <0-180>  |  k sol <0-180>  |  k dok <0-180>"); break; }
       Serial.printf(">> Sepet sifir: sag (kanal %d) = %d, sol (kanal %d) = %d, donus payi %d, dokme acisi %d%s\n",
